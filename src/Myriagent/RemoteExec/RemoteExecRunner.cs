@@ -242,7 +242,8 @@ internal sealed class RemoteExecRunner : IRemoteExecRunner, IDisposable
             return;
         }
 
-        SafeKernelHandle? job = null;
+        // 包住程序樹的容器（Windows 是工作物件；macOS 沒有，結束時從程序樹找子孫）
+        IDisposable? job = null;
         Process? process = null;
         try
         {
@@ -277,14 +278,14 @@ internal sealed class RemoteExecRunner : IRemoteExecRunner, IDisposable
 
             // 最低的 CPU 優先權（其他電腦的代理借這台做吃 CPU 的運算時，不影響這台原本的運作）：
             // 工作物件把裡面所有的程序限制成 Idle 等級（指令自己調不回去），只在這台別的程式不用 CPU 時才跑
-            job = LaunchNative.CreateJob(killOnJobClose: true, idlePriority: true);
+            job = ProcessJob.Create(killOnClose: true, idlePriority: true);
             process = Process.Start(psi) ?? throw new InvalidOperationException("程序沒有啟動");
             // 工作物件建不起來、加不進去時的後備：根程序降下來，之後開的子程序沿用它的等級
             ProcessPriority.TrySetIdle(process.Id);
             var inJob = false;
             try
             {
-                inJob = job != null && LaunchNative.AssignProcessToJobObject(job, process.SafeHandle);
+                inJob = job != null && ProcessJob.Assign(job, process);
             }
             catch (Exception ex)
             {
@@ -305,7 +306,7 @@ internal sealed class RemoteExecRunner : IRemoteExecRunner, IDisposable
             {
                 try
                 {
-                    if (startedJob is not null && LaunchNative.TerminateJobObject(startedJob, 1))
+                    if (startedJob is not null && ProcessJob.Terminate(startedJob))
                         return;
                     started.Kill(entireProcessTree: true);
                 }
