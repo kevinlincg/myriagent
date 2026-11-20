@@ -43,6 +43,6 @@ Mac 另有一層很薄的視窗程式（WKWebView 開 agent 的網址）；Linux
 | 3 | Antigravity、Grok（ACP） | Agents/Antigravity*、Agents/Grok* | 進行中 |
 | 4 | 帳戶管理：隔離帳戶、登入登出（開終端機）、現有資料夾、用量查詢與儀表板、CLI 安裝更新、健康度 | Accounts/、Usage/、Cli/、Health/ | 進行中 |
 | 5 | 排程與定時訊息（launchd／crontab）、執行列、git 狀態、背景程式、電腦狀態、檔案瀏覽與搜尋、語音通知 | Schedules/、Launch/、Git/、Background/、SystemStatus/、Files/、Speech/ | 進行中 |
-| 6 | Hub 伺服器（`myriagent hub`）＋ agent 的同步：配對、對話同步、網頁版、遠端操作、協作人、發佈；Linux systemd／macOS launchd 安裝 | MyriagentHub/、Sync/、Myriagent.Protocol/ | 進行中 |
+| 6 | Hub 伺服器（`myriagent hub`）＋ agent 的同步：配對、對話同步、網頁版、遠端操作、協作人、發佈；Linux systemd／macOS launchd 安裝 | MyriagentHub/、Sync/、Myriagent.Protocol/ | A ✅（配對、對話同步、網頁版即時檢視、遠端送出／核准／停止、安裝）；B（媒體、協作人、發佈、電腦狀態、排程與 token）未做 |
 | 7 | Mac 視窗程式（Swift＋WKWebView）、開機自動啟動、打包簽章公證、自我更新 | UI/、Update/、Myriagent.Mac/ | 進行中 |
 | 8 | 遠端桌面、遠端執行（`myriagent remote`）、Desk（鎖定畫面支援） | RemoteDesk/、RemoteExec/、MyriagentDeskService/ | 等 6 |
