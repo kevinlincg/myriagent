@@ -42,7 +42,7 @@ import { fakeMic } from './fake-mic.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // MYRIAGENT_PROBE_WEB：改用別的網頁資料夾（例如 git archive 取出的舊版，做前後比較；--perf 的量測用）
-const WEB = process.env.MYRIAGENT_PROBE_WEB || path.resolve(here, '..', '..', 'src', 'Myriagent', 'Web');
+const WEB = process.env.MYRIAGENT_PROBE_WEB || path.resolve(here, '..', '..', 'web');
 // MYRIAGENT_PROBE_OUT=<名稱>：輸出改寫到 out-<名稱>/（開頭只清空它），不同模組就能同時跑（例如 --fx 與 --dash 各給一個名稱；別用 remote、conv）
 const OUT = path.join(here, process.env.MYRIAGENT_PROBE_OUT ? 'out-' + process.env.MYRIAGENT_PROBE_OUT.replace(/[^\w-]/g, '') : 'out');
 const ORIGIN = F.ORIGIN;
