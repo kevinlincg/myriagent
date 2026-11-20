@@ -71,10 +71,13 @@ func (h *Hub) beginTurn(c *Conv, text string, atts []Attachment, notice, noticeK
 	c.startedAt = nowMs()
 	c.status = "思考中…"
 	c.Meta.UpdatedAt = nowMs()
-	for _, f := range turnStartHooks {
+	for _, f := range turnBeginHooks {
 		f(h, c, user)
 	}
 	c.changed()
+	for _, f := range turnStartHooks {
+		f(h, c)
+	}
 	c.dirtyComp = true
 	full, images := attachmentPayload(text, atts)
 	uuid := newUUID()
@@ -92,19 +95,22 @@ func (h *Hub) beginTurn(c *Conv, text string, atts []Attachment, notice, noticeK
 	h.kick()
 }
 
-// 一輪的結果（finishTurn）
+// 一輪的結果（finishTurn；同 turnhooks.go 的 turnCompleted…）
 const (
-	outcomeCompleted   = "completed"
-	outcomeInterrupted = "interrupted"
-	outcomeFailed      = "failed"
+	outcomeCompleted   = turnCompleted
+	outcomeInterrupted = turnInterrupted
+	outcomeFailed      = turnFailed
 )
 
-// endTurn 是各家在一輪正常結束時呼叫的共用收尾（同 finishTurn(c, outcomeCompleted)）
-func (h *Hub) endTurn(c *Conv) { h.finishTurn(c, outcomeCompleted) }
+// endTurn 是各家在一輪結束時呼叫的共用收尾（結果照 turnOutcome：按了停止是 interrupted，這一輪有錯誤項目是 failed）。
+// 佇列照舊一律接著送（其他代理的既有行為）；Claude 走 finishTurn，照 C# 被停止或失敗時佇列暫停
+func (h *Hub) endTurn(c *Conv) { h.closeTurn(c, turnOutcome(c), false) }
 
-// finishTurn：一輪結束的共用收尾：清掉串流狀態、標未讀；只有正常結束時接著送佇列（C# CompleteTurn：
-// 被停止或失敗時佇列暫停，按送出〔空白送出〕才從第一則接著送）
-func (h *Hub) finishTurn(c *Conv, outcome string) {
+// finishTurn：一輪結束的收尾，只有正常結束時接著送佇列（C# CompleteTurn：被停止或失敗時佇列暫停並加提示，
+// 按送出〔空白送出〕才從第一則接著送）
+func (h *Hub) finishTurn(c *Conv, outcome string) { h.closeTurn(c, outcome, true) }
+
+func (h *Hub) closeTurn(c *Conv, outcome string, pauseQueue bool) {
 	c.running, c.stopping = false, false
 	c.status = ""
 	c.Meta.UpdatedAt = nowMs()
@@ -114,12 +120,13 @@ func (h *Hub) finishTurn(c *Conv, outcome string) {
 			h.notify(c, "代理已回覆")
 		}
 	}
-	switch outcome {
-	case outcomeFailed:
+	switch {
+	case !pauseQueue:
+	case outcome == outcomeFailed:
 		if len(c.queue) > 0 && !c.x.retryScheduled {
 			c.notice(h, "", "排隊的訊息已暫停，按送出繼續")
 		}
-	case outcomeInterrupted:
+	case outcome == outcomeInterrupted:
 		c.notice(h, "", stoppedTurnNotice(len(c.queue) > 0, c.x.bg.count()))
 	}
 	for _, f := range turnEndHooks {
@@ -127,7 +134,8 @@ func (h *Hub) finishTurn(c *Conv, outcome string) {
 	}
 	c.changed()
 	c.dirtyComp = true
-	if outcome == outcomeCompleted && len(c.queue) > 0 {
+	h.fireConvEvent(convTurnEnded, nil, c)
+	if (outcome == outcomeCompleted || !pauseQueue) && len(c.queue) > 0 && !c.running {
 		next := c.queue[0]
 		c.queue = c.queue[1:]
 		h.startTurnWith(c, next.Text, next.Attachments)

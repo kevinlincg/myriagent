@@ -70,16 +70,6 @@ func (h *Hub) backgroundTools(c *Conv) []bgTool {
 	return out
 }
 
-// textFirstLine（TextRules.FirstLine）：第一個非空白行，最多 200 字
-func textFirstLine(s string) string {
-	for _, l := range strings.Split(strings.ReplaceAll(s, "\r", ""), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			return truncateNoDots(l, 200)
-		}
-	}
-	return ""
-}
-
 func truncateNoDots(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {

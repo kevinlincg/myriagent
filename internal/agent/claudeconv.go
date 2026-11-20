@@ -58,7 +58,7 @@ func (h *Hub) ensureSessionWith(c *Conv, resumePrompt string) (string, error) {
 		Executable: cli.path, WorkDir: wd, SessionID: c.Meta.SessionID, Resume: c.Meta.SessionStarted,
 		Model: model, Effort: effort, PermissionMode: claudePermission(c.Meta.Permission), ConfigDir: a.ConfigDir,
 		AppendSystem: h.instructions(c), Agent: c.Meta.Agent, OutputStyle: c.Meta.OutputStyle, ResumePrompt: resumePrompt,
-		Env: []string{"MYRIAGENT_AGENT_CONVERSATION=" + c.Meta.ID},
+		Env: h.agentEnv(c),
 	}
 	prefix := ""
 	c.x.claude.forking = false
@@ -80,10 +80,11 @@ func (h *Hub) ensureSessionWith(c *Conv, resumePrompt string) (string, error) {
 		c.x.claude.forking = true
 	}
 	convID := c.Meta.ID
+	// 回呼在讀取的 goroutine 上：sess 在持有 h.mu 時才讀（這裡指定它時也持有 h.mu），不會和指定競爭
 	var sess *claude.Session
 	sess, err := claude.Start(opts,
-		func(msg map[string]any) { h.onClaudeMessage(convID, sess, msg) },
-		func(err error, stderr string) { h.onClaudeExit(convID, sess, err, stderr) })
+		func(msg map[string]any) { h.onClaudeMessage(convID, &sess, msg) },
+		func(err error, stderr string) { h.onClaudeExit(convID, &sess, err, stderr) })
 	if err != nil {
 		return "", err
 	}
@@ -127,7 +128,7 @@ func (h *Hub) ensureSessionWith(c *Conv, resumePrompt string) (string, error) {
 // instructions：附加給代理的說明（設定頁的 instructions；{cwd} 代換成工作資料夾）
 func (h *Hub) instructions(c *Conv) string {
 	s, _ := h.setting("instructions").(string)
-	return strings.ReplaceAll(s, "{cwd}", c.workDir(h))
+	return strings.ReplaceAll(s, "{cwd}", c.workDir(h)) + h.extraInstructions(c)
 }
 
 // claudeProvider：Claude Code CLI（claude -p，stream-json）
@@ -202,9 +203,10 @@ func (claudeProvider) SetOption(h *Hub, c *Conv, key, value string) bool {
 	return false
 }
 
-func (h *Hub) onClaudeExit(convID string, sess *claude.Session, err error, stderr string) {
+func (h *Hub) onClaudeExit(convID string, sessp **claude.Session, err error, stderr string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	sess := *sessp
 	c := h.convs[convID]
 	if c == nil || c.sess != sess {
 		return
@@ -270,9 +272,10 @@ func (h *Hub) closeOpenCards(c *Conv, reason string) {
 	}
 }
 
-func (h *Hub) onClaudeMessage(convID string, sess *claude.Session, msg map[string]any) {
+func (h *Hub) onClaudeMessage(convID string, sessp **claude.Session, msg map[string]any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	sess := *sessp
 	c := h.convs[convID]
 	if c == nil || c.sess != sess {
 		return
@@ -486,6 +489,7 @@ func (h *Hub) onToolUse(c *Conv, block map[string]any) {
 	c.touch(it)
 	c.status = d.Name + "：" + truncate(d.Title, 80)
 	c.dirtyHeader = true
+	h.runToolStartHooks(c, it)
 }
 
 func (h *Hub) onClaudeUser(c *Conv, msg map[string]any) {
@@ -690,6 +694,7 @@ func (h *Hub) onClaudeControlRequest(c *Conv, msg map[string]any) {
 	it.Status = "Waiting"
 	it.RequestID = reqID
 	c.pending[it.ID] = p
+	h.requestAttention(c, it, str(input, "plan"))
 	c.status = "等你回應"
 	if !h.viewing(c.Meta.ID) {
 		c.unread = true

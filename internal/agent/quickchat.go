@@ -113,16 +113,19 @@ func init() {
 		deleteLater(trace)
 	})
 	// app 啟動時：上次沒刪掉的臨時對話（當掉、直接結束）刪掉
-	registerStartHook(func(h *Hub) {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		for id, c := range h.convs {
-			if c.Meta.Ephemeral && !c.Meta.IsDraft {
-				trace := h.claudeTraceFolder(c)
-				delete(h.convs, id)
-				go os.RemoveAll(h.convDir(id))
-				deleteLater(trace)
-			}
+	registerStartHook(func(h *Hub) { h.cleanupEphemeral() })
+}
+
+// cleanupEphemeral：app 啟動時：上次沒刪掉的臨時對話（當掉、直接結束）刪掉
+func (h *Hub) cleanupEphemeral() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, c := range h.convs {
+		if c.Meta.Ephemeral && !c.Meta.IsDraft {
+			trace := h.claudeTraceFolder(c)
+			delete(h.convs, id)
+			go os.RemoveAll(h.convDir(id))
+			deleteLater(trace)
 		}
-	})
+	}
 }

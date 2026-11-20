@@ -162,7 +162,7 @@ func isUsageLimitMessage(msg map[string]any) bool {
 
 func init() {
 	// 一輪的界線：寫 running.json、清掉排定的重試
-	registerTurnStartHook(func(h *Hub, c *Conv, user *Item) {
+	registerTurnBeginHook(func(h *Hub, c *Conv, user *Item) {
 		auto := 0
 		if c.x.hiddenTurn {
 			auto = c.x.autoResumes
@@ -301,23 +301,9 @@ func init() {
 		c.needSave = true
 	})
 	registerStartHook(func(h *Hub) { h.resumeInterruptedTurns() })
-	registerStartHook(func(h *Hub) {
-		t := time.NewTicker(maintenanceEvery.get())
-		defer t.Stop()
-		for range t.C {
-			h.mu.Lock()
-			if h.x.closed {
-				h.mu.Unlock()
-				return
-			}
-			h.maintain(time.Now())
-			h.kick()
-			h.mu.Unlock()
-		}
-	})
+	registerStartHook(func(h *Hub) { h.maintenanceLoop() })
+	// app 結束時還在執行的一輪：記下是正常結束（持有 h.mu 時呼叫）
 	registerShutdownHook(func(h *Hub) {
-		h.mu.Lock()
-		defer h.mu.Unlock()
 		for _, c := range h.convs {
 			if c.running {
 				h.writeRunning(c, runningRecord{StartedAt: c.startedAt, SeenAt: nowMs(), ClosedByApp: true, AutoResumes: c.x.autoResumes})
@@ -381,5 +367,21 @@ func (h *Hub) resumeInterruptedTurns() {
 		}
 		c.x.autoResumes = r.AutoResumes + 1
 		h.startHiddenTurn(c, appResumeContinuation, interruptedPrefix(r)+"，重新開啟後已請代理從中斷處繼續", "appUpdate")
+	}
+}
+
+// maintenanceLoop：每 30 秒的維護（maintain）；中樞關閉就結束
+func (h *Hub) maintenanceLoop() {
+	t := time.NewTicker(maintenanceEvery.get())
+	defer t.Stop()
+	for range t.C {
+		h.mu.Lock()
+		if h.x.closed {
+			h.mu.Unlock()
+			return
+		}
+		h.maintain(time.Now())
+		h.kick()
+		h.mu.Unlock()
 	}
 }

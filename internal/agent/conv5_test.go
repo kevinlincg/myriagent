@@ -31,9 +31,7 @@ func newTestHubAt(t *testing.T, root string) (*Hub, *testView) {
 		tv.mu.Unlock()
 		return nil
 	})
-	for _, f := range startHooks {
-		go f(h)
-	}
+	startConvLoops(h)
 	t.Cleanup(h.shutdown)
 	return h, tv
 }
@@ -70,7 +68,7 @@ func TestOverloadRetryCancelledByUserSend(t *testing.T) {
 	id := tv.newDraft()
 	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "過載吧"})
 	tv.wait("排定重試", func(m map[string]any) bool { x := itemOf(m); return x != nil && x["noticeKind"] == "overloadRetry" })
-	tv.waitIdle("失敗")
+	tv.waitIdleHeader("失敗")
 	tv.sendAndWait(id, "改問別的", "收到：改問別的")
 	time.Sleep(600 * time.Millisecond)
 	if tv.find(func(m map[string]any) bool {
@@ -186,7 +184,7 @@ func TestResumeNotFoundStartsNewSession(t *testing.T) {
 		x := itemOf(m)
 		return x != nil && x["kind"] == "Notice" && strings.Contains(x["html"].(string), "已改開新的工作階段")
 	})
-	tv.waitIdle("這一輪失敗")
+	tv.waitIdleHeader("這一輪失敗")
 	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "第三則"})
 	tv.waitAssistant("新的工作階段附上前文節錄", "【使用者】第一則")
 }

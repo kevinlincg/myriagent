@@ -84,18 +84,11 @@ func registerComposerDecorator(f func(c *Conv, comp *Composer)) {
 	composerDecorators = append(composerDecorators, f)
 }
 
-// turnStartHooks：一輪開始（使用者項目已加好、Send 之前）
-var turnStartHooks []func(h *Hub, c *Conv, user *Item)
+// turnBeginHooks：一輪開始（使用者項目已加好、Send 之前；隱藏送出時 user 是 nil）。一輪結束用 turnhooks.go 的 registerTurnEndHook
+var turnBeginHooks []func(h *Hub, c *Conv, user *Item)
 
-func registerTurnStartHook(f func(h *Hub, c *Conv, user *Item)) {
-	turnStartHooks = append(turnStartHooks, f)
-}
-
-// turnEndHooks：一輪結束（running 已改回 false、接著送佇列之前）；outcome 是 outcomeCompleted／Interrupted／Failed
-var turnEndHooks []func(h *Hub, c *Conv, outcome string)
-
-func registerTurnEndHook(f func(h *Hub, c *Conv, outcome string)) {
-	turnEndHooks = append(turnEndHooks, f)
+func registerTurnBeginHook(f func(h *Hub, c *Conv, user *Item)) {
+	turnBeginHooks = append(turnBeginHooks, f)
 }
 
 // removeItem 從對話拿掉一筆，並通知開著的 view（removeItem）
@@ -131,7 +124,7 @@ func init() {
 			hd.IdleSince = &s
 		}
 	})
-	registerTurnStartHook(func(h *Hub, c *Conv, user *Item) {
+	registerTurnBeginHook(func(h *Hub, c *Conv, user *Item) {
 		c.x.idleSince = 0
 		c.x.lastActivity = nowMs()
 	})

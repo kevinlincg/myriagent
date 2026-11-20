@@ -56,7 +56,7 @@ func (tv *testView) waitAssistant(what, text string) map[string]any {
 	})
 }
 
-func (tv *testView) waitIdle(what string) {
+func (tv *testView) waitIdleHeader(what string) {
 	tv.t.Helper()
 	tv.wait(what, func(m map[string]any) bool {
 		hd := headerOf(m)
@@ -218,7 +218,7 @@ func TestSteerWithoutToolBoundary(t *testing.T) {
 			return x != nil && x["kind"] == "Assistant" && x["status"] == "Done" && strings.Contains(x["html"].(string), "收到：順便說哈囉")
 		})
 	}
-	tv.waitIdle("這一輪結束")
+	tv.waitIdleHeader("這一輪結束")
 	idle := tv.index(func(m map[string]any) bool { hd := headerOf(m); return m["type"] == "header" && hd["running"] == false })
 	if idle < reply {
 		t.Fatalf("第一則的 result 不該結束這一輪（結束在 %d、插入那則的回覆在 %d）", idle, reply)
@@ -267,7 +267,7 @@ func TestCancelSteerDuringTool(t *testing.T) {
 	tv.wait("取消了", func(m map[string]any) bool { return m["type"] == "steerCancelled" && m["text"] == "算了這則不要" })
 	tv.wait("那則被移除", func(m map[string]any) bool { return m["type"] == "removeItem" && m["id"] == steered["id"] })
 	tv.waitAssistant("工具跑完", "指令跑完了")
-	tv.waitIdle("這一輪結束")
+	tv.waitIdleHeader("這一輪結束")
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, it := range h.convs[id].Items {
@@ -285,7 +285,7 @@ func TestSteerDuringToolMergesIntoTurn(t *testing.T) {
 	tv.wait("工具卡", func(m map[string]any) bool { x := itemOf(m); return x != nil && x["kind"] == "Tool" })
 	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "也跑測試"})
 	tv.waitAssistant("併進同一輪", "也收到：也跑測試")
-	tv.waitIdle("這一輪結束")
+	tv.waitIdleHeader("這一輪結束")
 }
 
 func TestSubagentProgressAndTranscript(t *testing.T) {
@@ -424,7 +424,7 @@ func TestLiveTurnTokensWhileRunning(t *testing.T) {
 		return hd != nil && hd["running"] == true && hd["turnLive"] == true && hd["lastTurn"] == "輸入 1,003・輸出 1 tokens"
 	})
 	tv.send(map[string]any{"cmd": "stop", "conversationId": id})
-	tv.waitIdle("停止")
+	tv.waitIdleHeader("停止")
 }
 
 func TestFailedTurnShowsErrorAndPausesQueue(t *testing.T) {
@@ -435,5 +435,5 @@ func TestFailedTurnShowsErrorAndPausesQueue(t *testing.T) {
 		x := itemOf(m)
 		return x != nil && x["kind"] == "Error" && strings.Contains(x["html"].(string), "出錯了")
 	})
-	tv.waitIdle("結束")
+	tv.waitIdleHeader("結束")
 }

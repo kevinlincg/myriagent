@@ -121,7 +121,7 @@ func TestRewindBlockedWhileRunning(t *testing.T) {
 		t.Fatalf("執行中不能回溯：%v", p)
 	}
 	tv.send(map[string]any{"cmd": "stop", "conversationId": id})
-	tv.waitIdle("停止")
+	tv.waitIdleHeader("停止")
 }
 
 func TestForkConversationBranchesTranscript(t *testing.T) {

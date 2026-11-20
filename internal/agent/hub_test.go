@@ -33,9 +33,7 @@ func newTestHub(t *testing.T) (*Hub, *testView) {
 	h.loadAccounts()
 	h.loadConversations()
 	go h.flushLoop()
-	for _, f := range startHooks {
-		go f(h)
-	}
+	startConvLoops(h)
 	tv := &testView{t: t, h: h}
 	tv.v = h.addView(func(b []byte) error {
 		var m map[string]any
@@ -47,6 +45,15 @@ func newTestHub(t *testing.T) (*Hub, *testView) {
 	})
 	t.Cleanup(h.shutdown)
 	return h, tv
+}
+
+// startConvLoops：測試的中樞只啟動對話用到的背景工作（token 計數、維護、app 重開後接續、臨時對話的清理），
+// 不啟動掃描程式、排程這些會碰這台電腦的
+func startConvLoops(h *Hub) {
+	go h.tokensLoop()
+	go h.maintenanceLoop()
+	go h.resumeInterruptedTurns()
+	go h.cleanupEphemeral()
 }
 
 func (tv *testView) send(m map[string]any) { tv.h.handle(tv.v, m) }

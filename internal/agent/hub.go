@@ -27,6 +27,17 @@ type Hub struct {
 
 	flushKick chan struct{}
 
+	// 本機介面（localapi.go）：對話權杖的亂數、這台 agent 的位址
+	localOnce   sync.Once
+	localSecret []byte
+	localURL    string
+
+	// 執行列（launch.go）與工作資料夾的 git 狀態（repostatus.go）
+	launch *launchHub
+	repo   *repoHub
+	// 排程頁與定時訊息（schedules.go、timed.go）；沒掛讀取器是 nil
+	sched *scheduleHub
+
 	// 第 1 工作的中樞狀態（convext.go）
 	x hubExt
 }
@@ -190,6 +201,7 @@ func (h *Hub) conversationList() []ConversationSummary {
 			Group: groupLabel(time.UnixMilli(c.Meta.UpdatedAt), now), UpdatedAt: c.Meta.UpdatedAt,
 			WorkingDirectory: c.workDir(h), CustomFolder: c.Meta.CustomFolder,
 			Running: c.running, Waiting: c.waiting(), Unread: c.unread,
+			ProgramCount: h.programCount(c),
 		})
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].UpdatedAt > list[j].UpdatedAt })
@@ -253,6 +265,9 @@ func (h *Hub) flushLoop() {
 // shutdown 停掉所有 CLI、存檔
 func (h *Hub) shutdown() {
 	h.mu.Lock()
+	for _, f := range shutdownHooks {
+		f(h)
+	}
 	closing := 0
 	for _, c := range h.convs {
 		c.save(h)
@@ -263,9 +278,6 @@ func (h *Hub) shutdown() {
 	}
 	h.x.closed = true
 	h.mu.Unlock()
-	for _, f := range shutdownHooks {
-		f(h)
-	}
 	// 各家的 Close 不等程序結束：給它們一點時間收尾
 	if closing > 0 {
 		time.Sleep(2500 * time.Millisecond)
@@ -281,8 +293,3 @@ func registerInitField(key string, f func(h *Hub, v *View) any) { initExtras[key
 var startHooks []func(h *Hub)
 
 func registerStartHook(f func(h *Hub)) { startHooks = append(startHooks, f) }
-
-// shutdownHooks：結束前要做的事（寫回檔案…；不持有 h.mu）
-var shutdownHooks []func(h *Hub)
-
-func registerShutdownHook(f func(h *Hub)) { shutdownHooks = append(shutdownHooks, f) }

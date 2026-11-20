@@ -186,30 +186,9 @@ func (h *Hub) pushTokensIfChanged() {
 func init() {
 	registerInitField("tokens", func(h *Hub, v *View) any { return h.tokensView() })
 	// 合併送出（每 200 ms 看一次有沒有變動），30 秒寫一次檔；結束時寫回
-	registerStartHook(func(h *Hub) {
-		tick := time.NewTicker(200 * time.Millisecond)
-		defer tick.Stop()
-		n := 0
-		for range tick.C {
-			h.mu.Lock()
-			if h.x.closed {
-				h.mu.Unlock()
-				return
-			}
-			h.pushTokensIfChanged()
-			t := h.tokens()
-			h.mu.Unlock()
-			if n++; n%150 == 0 {
-				t.flush()
-			}
-		}
-	})
-	registerShutdownHook(func(h *Hub) {
-		h.mu.Lock()
-		t := h.tokens()
-		h.mu.Unlock()
-		t.flush()
-	})
+	registerStartHook(func(h *Hub) { h.tokensLoop() })
+	// 結束前寫回（convevents.go 的 shutdownHooks：持有 h.mu 時呼叫）
+	registerShutdownHook(func(h *Hub) { h.tokens().flush() })
 	// 輸入框下方那一行：一輪進行中顯示這一輪到目前為止的即時累計（TurnTokenRules.Shown）
 	registerHeaderDecorator(func(h *Hub, c *Conv, hd *Header) {
 		if c.running && !c.x.turnTokens.zero() {
@@ -218,6 +197,26 @@ func init() {
 			hd.TurnLive = true
 		}
 	})
-	registerTurnStartHook(func(h *Hub, c *Conv, user *Item) { c.x.turnTokens = tokenCount{} })
+	registerTurnBeginHook(func(h *Hub, c *Conv, user *Item) { c.x.turnTokens = tokenCount{} })
 	registerTurnEndHook(func(h *Hub, c *Conv, outcome string) { c.x.turnTokens = tokenCount{} })
+}
+
+// tokensLoop：合併送出 tokens（每 200 ms 看一次有沒有變動），30 秒寫一次檔；中樞關閉就結束
+func (h *Hub) tokensLoop() {
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	n := 0
+	for range tick.C {
+		h.mu.Lock()
+		if h.x.closed {
+			h.mu.Unlock()
+			return
+		}
+		h.pushTokensIfChanged()
+		t := h.tokens()
+		h.mu.Unlock()
+		if n++; n%150 == 0 {
+			t.flush()
+		}
+	}
 }

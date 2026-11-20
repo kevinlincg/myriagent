@@ -24,12 +24,7 @@ const (
 	thumbSize                = 320
 )
 
-var imageExts = setOf(".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff")
-var videoExts = setOf(".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".wmv", ".flv", ".3gp", ".mpg", ".mpeg")
-var playableVideoExts = setOf(".mp4", ".m4v", ".webm", ".mov")
-
-// 可直接顯示的圖片。刻意不含 SVG：SVG 可帶腳本，經媒體端點以本頁來源載入有注入風險
-var displayableImageExts = setOf(".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif")
+// 副檔名的分類（imageExts、videoExts、displayableImageExts…）與 isDisplayableMedia、mediaURL 在 filerules.go、files.go
 
 func setOf(xs ...string) map[string]bool {
 	m := map[string]bool{}
@@ -67,11 +62,6 @@ func claudeImageMediaType(p string) string {
 	return ""
 }
 
-func isDisplayableMedia(p string) bool {
-	e := extOf(p)
-	return displayableImageExts[e] || playableVideoExts[e]
-}
-
 func formatSize(n int64) string {
 	switch {
 	case n < 1024:
@@ -103,8 +93,7 @@ func formatSeconds(sec float64) string {
 	return fmt.Sprintf("%d:%02d", t/60, t%60)
 }
 
-// mediaURL／thumbURL：本機介面伺服器的媒體端點（server.go 的 /media、media.go 的 /thumb）
-func mediaURL(p string) string { return "/media?path=" + url.QueryEscape(p) }
+// thumbURL：本機介面伺服器的縮圖端點（media.go 的 /thumb）
 
 func thumbURL(p string, size int) string {
 	return fmt.Sprintf("/thumb?path=%s&size=%d", url.QueryEscape(p), size)

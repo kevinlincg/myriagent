@@ -184,7 +184,12 @@ func fakeClaude() {
 			os.Exit(1)
 		}
 	}
-	emit(st.out, map[string]any{"type": "system", "subtype": "init", "session_id": st.sessionID, "permissionMode": "default", "args": st.args})
+	// 同真的 CLI：init 回報啟動時的 --permission-mode
+	mode := "default"
+	if m := argAfter(os.Args[1:], "--permission-mode"); m != "" {
+		mode = m
+	}
+	emit(st.out, map[string]any{"type": "system", "subtype": "init", "session_id": st.sessionID, "permissionMode": mode, "args": st.args})
 	for msg := range st.in {
 		st.handle(msg)
 	}
@@ -338,11 +343,13 @@ func (st *fakeClaudeState) userTurn(msg map[string]any) {
 	uuid := st.begin(msg)
 	text, images := userText(msg)
 	mid := st.mid()
+	// 新加的劇本只認短的訊息（其他功能的測試送的長訊息，例如排程頁交給代理的工作，可能剛好含這些字）
+	short := len([]rune(text)) <= 60
 	switch {
-	case strings.Contains(text, "系統通知"):
+	case strings.HasPrefix(text, "（系統通知"):
 		streamText(st.out, mid, "接著做完了")
 		st.result(uuid, true, "")
-	case strings.Contains(text, "工具") && !strings.Contains(text, "長工具"):
+	case strings.Contains(text, "工具") && !(short && strings.Contains(text, "長工具")):
 		emit(st.out, map[string]any{"type": "assistant", "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": map[string]any{"command": "echo hello"}}}}})
 		st.waiting["cr1"] = "tool:" + uuid
 		emit(st.out, map[string]any{"type": "control_request", "request_id": "cr1", "request": map[string]any{"subtype": "can_use_tool", "tool_name": "Bash", "input": map[string]any{"command": "echo hello"}, "tool_use_id": "tu1",
@@ -374,7 +381,7 @@ func (st *fakeClaudeState) userTurn(msg map[string]any) {
 				return
 			}
 		}
-	case strings.Contains(text, "長工具"):
+	case short && strings.Contains(text, "長工具"):
 		emit(st.out, map[string]any{"type": "stream_event", "event": map[string]any{"type": "message_start", "message": map[string]any{"id": mid, "model": "claude-fake", "usage": map[string]any{"input_tokens": 3, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 1000, "output_tokens": 1}}}})
 		emit(st.out, map[string]any{"type": "assistant", "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "tool_use", "id": "tu-long", "name": "Bash", "input": map[string]any{"command": "sleep 5"}}}}})
 		emit(st.out, map[string]any{"type": "system", "subtype": "task_started", "task_id": "fg1", "tool_use_id": "tu-long", "is_backgrounded": false, "task_type": "local_bash"})
@@ -409,7 +416,7 @@ func (st *fakeClaudeState) userTurn(msg map[string]any) {
 		}
 		streamText(st.out, st.mid(), reply)
 		st.result(uuid, true, "")
-	case strings.Contains(text, "背景"):
+	case short && strings.Contains(text, "背景"):
 		emit(st.out, map[string]any{"type": "assistant", "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "tool_use", "id": "tu-bg", "name": "Bash", "input": map[string]any{"command": "npm test", "description": "跑測試", "run_in_background": true}}}}})
 		emit(st.out, map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []any{map[string]any{"task_id": "bg1", "task_type": "local_bash", "description": "跑測試"}}})
 		emit(st.out, map[string]any{"type": "system", "subtype": "task_started", "task_id": "bg1", "tool_use_id": "tu-bg", "is_backgrounded": true, "task_type": "local_bash"})
@@ -424,7 +431,7 @@ func (st *fakeClaudeState) userTurn(msg map[string]any) {
 			streamText(st.out, st.mid(), "背景的測試跑完了")
 			st.result("", true, "")
 		}
-	case strings.Contains(text, "子代理"):
+	case short && strings.Contains(text, "子代理"):
 		emit(st.out, map[string]any{"type": "assistant", "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "tool_use", "id": "tu-ag", "name": "Agent", "input": map[string]any{"description": "找檔案", "prompt": "找出所有 go 檔"}}}}})
 		emit(st.out, map[string]any{"type": "system", "subtype": "task_started", "task_id": "ag1", "tool_use_id": "tu-ag", "is_backgrounded": false, "task_type": "local_agent"})
 		emit(st.out, map[string]any{"type": "assistant", "parent_tool_use_id": "tu-ag", "message": map[string]any{"id": "sub1", "content": []any{map[string]any{"type": "tool_use", "id": "s-tu1", "name": "Grep", "input": map[string]any{"pattern": "package"}}}}})
@@ -434,18 +441,18 @@ func (st *fakeClaudeState) userTurn(msg map[string]any) {
 		emit(st.out, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "tu-ag", "content": "找到 1 個檔案"}}}})
 		streamText(st.out, st.mid(), "子代理找完了")
 		st.result(uuid, true, "")
-	case strings.Contains(text, "失敗"):
+	case short && strings.Contains(text, "失敗"):
 		st.result(uuid, false, "出錯了")
-	case strings.Contains(text, "過載吧"):
+	case short && strings.Contains(text, "過載吧"):
 		emit(st.out, map[string]any{"type": "assistant", "isApiErrorMessage": true, "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "text", "text": "API Error: 529 Overloaded"}}}})
 		emit(st.out, map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": "API Error: 529 Overloaded", "user_message_uuid": uuid})
-	case strings.Contains(text, "用完額度"):
+	case short && strings.Contains(text, "用完額度"):
 		emit(st.out, map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "rejected", "rateLimitType": "five_hour", "resetsAt": time.Now().Unix() + 1}})
 		emit(st.out, map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": "You've hit your limit", "user_message_uuid": uuid})
 	case text == "參數":
 		streamText(st.out, mid, "參數："+st.args)
 		st.result(uuid, true, "")
-	case strings.Contains(text, "手機改名"):
+	case short && strings.Contains(text, "手機改名"):
 		emit(st.out, map[string]any{"type": "system", "subtype": "session_title_changed", "title": "從手機改的名字"})
 		streamText(st.out, mid, "好")
 		st.result(uuid, true, "")
