@@ -18,22 +18,20 @@ const (
 )
 
 type draft struct {
-	id, session                         string
-	accountID, deviceID, provider       string
-	model, effort, permission, folder   string
-	title                               string
-	used                                time.Time
-	pendingCID                          string // 已送出的 conversationCreate（伺服器的 cid）
-	expect                              string // 新對話在伺服器上的 id
-	orphanAt                            time.Time
+	id, session                       string
+	accountID, deviceID, provider     string
+	model, effort, permission, folder string
+	title                             string
+	used                              time.Time
+	pendingCID                        string // 已送出的 conversationCreate（伺服器的 cid）
+	expect                            string // 新對話在伺服器上的 id
+	orphanAt                          time.Time
 }
 
 type tombstone struct {
 	session, replacedBy string
 	at                  time.Time
 }
-
-
 
 func isDraftID(id string) bool { return len(id) == 27 && id[0] == 'd' && syncproto.IsULID(id[1:]) }
 
