@@ -79,12 +79,8 @@ func syncPost(ctx context.Context, client *http.Client, url string, body, out an
 	return resp.StatusCode, code, nil
 }
 
-func machineName() string {
-	n, _ := os.Hostname()
-	return n
-}
-
-func userName() string {
+// syncUserName：這台的使用者名稱（配對與 Hello 帶的 windowsUser／userName）
+func syncUserName() string {
 	if u, err := user.Current(); err == nil {
 		return u.Username
 	}
@@ -193,7 +189,7 @@ func (s *syncer) runPairing(ctx context.Context, server, name, caPEM string, ins
 	spki := syncproto.SPKI(&key.PublicKey)
 	var start syncproto.PairStartResponse
 	status, code, err := syncPost(ctx, client, server+"/api/v1/pair/start", syncproto.PairStartRequest{DeviceName: name, MachineName: machineName(),
-		WindowsUser: userName(), DevicePubKey: spki, KeyStorage: syncproto.KeyStorageSoftware, AppVersion: Version, ProtocolVersion: syncproto.ProtocolVersion}, &start)
+		WindowsUser: syncUserName(), DevicePubKey: spki, KeyStorage: syncproto.KeyStorageSoftware, AppVersion: Version, ProtocolVersion: syncproto.ProtocolVersion}, &start)
 	if err != nil || status != 200 {
 		msg := pairErrors[code]
 		if msg == "" {

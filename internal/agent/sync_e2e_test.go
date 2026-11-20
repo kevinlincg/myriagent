@@ -293,11 +293,35 @@ func TestSyncEndToEnd(t *testing.T) {
 		return m["conversationId"] == sid && itemHTML(m, "Assistant", "指令跑完了")
 	})
 
+	// 從瀏覽器停止執行中的一輪
+	_, cid = b.cmd(map[string]any{"cmd": "send", "conversationId": sid, "text": "慢一點"})
+	b.result(cid)
+	b.wait("執行中", func(m map[string]any) bool {
+		hd, _ := m["header"].(map[string]any)
+		return m["type"] == "header" && m["conversationId"] == sid && hd["running"] == true
+	})
+	_, cid = b.cmd(map[string]any{"cmd": "stop", "conversationId": sid})
+	if r := b.result(cid); r["state"] != "done" {
+		t.Fatalf("遠端停止：%v", r)
+	}
+	stopped := false
+	for i := 0; i < 500 && !stopped; i++ {
+		h.mu.Lock()
+		stopped = !h.convs[id].running
+		h.mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !stopped {
+		t.Fatal("遠端停止之後本機還在執行")
+	}
+
 	// 從瀏覽器開新對話（伺服器草稿 → 第一次送出時在電腦建立）
 	var acct string
 	init := b.wait("init", func(m map[string]any) bool { return m["type"] == "init" })
 	for _, a := range init["accounts"].([]any) {
-		acct = a.(map[string]any)["id"].(string)
+		if am := a.(map[string]any); am["provider"] == "Claude" {
+			acct = am["id"].(string)
+		}
 	}
 	b.cmd(map[string]any{"cmd": "newConversation", "accountId": acct, "paneId": "p9"})
 	draft := b.wait("草稿", func(m map[string]any) bool { return m["type"] == "conversation" && m["paneId"] == "p9" })
@@ -313,7 +337,7 @@ func TestSyncEndToEnd(t *testing.T) {
 	}
 	b.cmd(map[string]any{"cmd": "open", "conversationId": newID})
 	b.wait("新對話的回覆", func(m map[string]any) bool {
-		return m["conversationId"] == newID && itemHTML(m, "Assistant", "收到：新的對話")
+		return m["conversationId"] == newID && convHas(m, "收到：新的對話")
 	})
 
 	// 對帳：伺服器手上每個對話的摘要都要等於這台算的（不然每次重連都會整份重送）
@@ -349,4 +373,21 @@ func TestSyncEndToEnd(t *testing.T) {
 		sy, _ := m["sync"].(map[string]any)
 		return m["type"] == "sync" && sy != nil && sy["state"] == "stopped"
 	})
+}
+
+// convHas：item 增量或整份 conversation 裡有這段回覆（回覆可能在 open 之前就完成，只出現在快照裡）
+func convHas(m map[string]any, text string) bool {
+	if itemHTML(m, "Assistant", text) {
+		return true
+	}
+	if m["type"] != "conversation" {
+		return false
+	}
+	items, _ := m["items"].([]any)
+	for _, x := range items {
+		if it, _ := x.(map[string]any); it != nil && it["kind"] == "Assistant" && strings.Contains(it["html"].(string), text) {
+			return true
+		}
+	}
+	return false
 }
