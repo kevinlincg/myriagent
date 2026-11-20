@@ -22,7 +22,11 @@ Mac 另有一層很薄的視窗程式（WKWebView 開 agent 的網址）；Linux
 - **新功能放新檔案**，盡量不改共用檔案：
   - 網頁的新指令：在自己的檔案 `func init() { registerCommand("cmd", func(h, v, c, msg) {...}) }`
   - `init` 訊息要多帶的欄位：`registerInitField("key", func(h, v) any {...})`
-  - 中樞建好後要跑的背景工作：`registerStartHook(func(h *Hub) {...})`
+  - 中樞建好後要跑的背景工作：`registerStartHook(func(h *Hub) {...})`；結束前要做的：`registerShutdownHook`
+  - 標頭、輸入區要多帶的欄位：`registerHeaderDecorator`、`registerComposerDecorator`；一輪開始／結束：`registerTurnStartHook`、`registerTurnEndHook`
+    （對話的額外狀態放 `Conv.x`／`Hub.x`，見 `convext.go`）。一輪結束一律經 `h.finishTurn(c, outcome)`（`endTurn`＝正常結束）：
+    被停止或失敗時佇列暫停。帶附件送出用 `startTurnWith`（附件說明接在文字後、圖片以 base64 交給 `Send`；原始附件在 `c.x.sendAttachments`），
+    系統的接續訊息用 `startHiddenTurn`。能插入這一輪的代理另實作 `steerer`（`steer.go`）
   - 一種代理 CLI：實作 `Provider`（`provider.go`），`registerProvider("Codex", codexProvider{})`；
     程序狀態放 `c.proc`（自己的型別），不要在 `Conv` 加一堆欄位
 - 送給網頁的資料形狀在 `types.go`（照 web-protocol 第三節）；缺的欄位補在那裡。
@@ -38,7 +42,7 @@ Mac 另有一層很薄的視窗程式（WKWebView 開 agent 的網址）；Linux
 | # | 範圍 | C# 來源 | 狀態 |
 |---|---|---|---|
 | 0 | 骨架：子指令、介面伺服器、WebSocket 橋接、Claude 基本對話、核准／問卷／計畫、佇列、停止、存檔 | Hub/、Agents/Claude* | ✅ |
-| 1 | Claude 完整：附件與貼圖、子代理、背景工作、上下文用量、執行中插入（steer）、回溯、延伸、自動標題、輸出風格、自訂代理、/goal、token 計數 | Agents/Claude*、Hub/AgentHub.*.cs | 進行中 |
+| 1 | Claude 完整：附件與貼圖、子代理、背景工作、上下文用量、執行中插入（steer）、回溯、延伸、自動標題、輸出風格、自訂代理、/goal、token 計數 | Agents/Claude*、Hub/AgentHub.*.cs | ✅（換帳戶接手、Remote Control、熱更新、/btw 未做） |
 | 2 | Codex（app-server JSON-RPC） | Agents/Codex*、Cli/ | 進行中 |
 | 3 | Antigravity、Grok（ACP） | Agents/Antigravity*、Agents/Grok* | 進行中 |
 | 4 | 帳戶管理：隔離帳戶、登入登出（開終端機）、現有資料夾、用量查詢與儀表板、CLI 安裝更新、健康度 | Accounts/、Usage/、Cli/、Health/ | 進行中 |

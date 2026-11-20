@@ -42,16 +42,31 @@ func (h *Hub) startTurn(c *Conv, text string) { h.startTurnWith(c, text, nil) }
 // startTurnWith 送出一則帶附件的訊息。附件的說明（路徑、影片畫面）接在文字後面，圖片以 base64 交給 Send；
 // 原始的附件放在 c.x.sendAttachments，要自己處理附件的代理（例如只收文字的）可以改用它
 func (h *Hub) startTurnWith(c *Conv, text string, atts []Attachment) {
+	h.beginTurn(c, text, atts, "", "")
+}
+
+// startHiddenTurn：隱藏送出（系統的接續訊息：API 過載後重試、app 重開後接續、額度重置後接著做）：不建使用者項目，改加一則提示
+func (h *Hub) startHiddenTurn(c *Conv, text, notice, noticeKind string) {
+	h.beginTurn(c, text, nil, notice, noticeKind)
+}
+
+func (h *Hub) beginTurn(c *Conv, text string, atts []Attachment, notice, noticeKind string) {
 	p := h.provider(c)
 	if p == nil {
 		c.errorItem(fmt.Sprintf("這一版還不支援 %s 的對話", c.Meta.Provider))
 		c.changed()
 		return
 	}
-	user := c.addItem("User")
-	user.Text = text
-	user.HTML = renderUserText(text)
-	user.Attachments = atts
+	var user *Item
+	if notice == "" {
+		user = c.addItem("User")
+		user.Text = text
+		user.HTML = renderUserText(text)
+		user.Attachments = atts
+	} else {
+		c.notice(h, noticeKind, notice)
+	}
+	c.x.hiddenTurn = notice != ""
 	c.running, c.stopping = true, false
 	c.startedAt = nowMs()
 	c.status = "思考中…"
@@ -62,8 +77,11 @@ func (h *Hub) startTurnWith(c *Conv, text string, atts []Attachment) {
 	c.changed()
 	c.dirtyComp = true
 	full, images := attachmentPayload(text, atts)
-	user.CliUUID = newUUID()
-	c.x.sendAttachments, c.x.sendUUID = atts, user.CliUUID
+	uuid := newUUID()
+	if user != nil {
+		user.CliUUID = uuid
+	}
+	c.x.sendAttachments, c.x.sendUUID = atts, uuid
 	err := p.Send(h, c, full, images)
 	c.x.sendAttachments, c.x.sendUUID = nil, ""
 	if err != nil {

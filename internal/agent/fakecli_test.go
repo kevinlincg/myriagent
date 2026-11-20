@@ -177,6 +177,13 @@ func fakeClaude() {
 		close(st.in)
 	}()
 	st.openTranscript()
+	// 續接不到（逐字稿不見了）：同 CLI，印錯誤後結束
+	if r := argAfter(os.Args[1:], "--resume"); r != "" && !strings.HasSuffix(r, ".jsonl") {
+		if _, err := os.Stat(st.transcript); err != nil && argAfter(os.Args[1:], "--resume-session-at") == "" {
+			fmt.Fprintf(os.Stderr, "No conversation found with session ID: %s\n", r)
+			os.Exit(1)
+		}
+	}
 	emit(st.out, map[string]any{"type": "system", "subtype": "init", "session_id": st.sessionID, "permissionMode": "default", "args": st.args})
 	for msg := range st.in {
 		st.handle(msg)
@@ -332,6 +339,9 @@ func (st *fakeClaudeState) userTurn(msg map[string]any) {
 	text, images := userText(msg)
 	mid := st.mid()
 	switch {
+	case strings.Contains(text, "系統通知"):
+		streamText(st.out, mid, "接著做完了")
+		st.result(uuid, true, "")
 	case strings.Contains(text, "工具") && !strings.Contains(text, "長工具"):
 		emit(st.out, map[string]any{"type": "assistant", "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": map[string]any{"command": "echo hello"}}}}})
 		st.waiting["cr1"] = "tool:" + uuid
@@ -426,6 +436,12 @@ func (st *fakeClaudeState) userTurn(msg map[string]any) {
 		st.result(uuid, true, "")
 	case strings.Contains(text, "失敗"):
 		st.result(uuid, false, "出錯了")
+	case strings.Contains(text, "過載吧"):
+		emit(st.out, map[string]any{"type": "assistant", "isApiErrorMessage": true, "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "text", "text": "API Error: 529 Overloaded"}}}})
+		emit(st.out, map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": "API Error: 529 Overloaded", "user_message_uuid": uuid})
+	case strings.Contains(text, "用完額度"):
+		emit(st.out, map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "rejected", "rateLimitType": "five_hour", "resetsAt": time.Now().Unix() + 1}})
+		emit(st.out, map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": "You've hit your limit", "user_message_uuid": uuid})
 	case text == "參數":
 		streamText(st.out, mid, "參數："+st.args)
 		st.result(uuid, true, "")

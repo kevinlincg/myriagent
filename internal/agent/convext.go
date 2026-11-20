@@ -45,9 +45,19 @@ type convExt struct {
 	// 正在產生標題、送出還沒回送的工作階段名稱（titles.go）
 	titling       bool
 	pendingTitles map[string]bool
-	// API 過載、排定了自動重試（lifecycle.go）
+	// 這一輪是隱藏送出的（系統的接續訊息）；app 重開後連續自動接續了幾次
+	hiddenTurn  bool
+	autoResumes int
+	// API 過載、排定了自動重試（lifecycle.go）：連續重試的次數、排定的那一張（0＝沒有）、這一輪碰到過載
 	retryScheduled bool
 	retryAttempt   int
+	retryTicket    int64
+	overloaded     bool
+	// 額度用完（lifecycle.go）：這一輪碰到額度用完、重置的時間（毫秒）、等重置後自動接著做的時間與重來的次數
+	quotaExhausted bool
+	quotaResetsAt  int64
+	quotaWaitUntil int64
+	quotaAttempts  int
 	// 程序最後一次有動靜的時間（閒置回收）
 	lastActivity int64
 }

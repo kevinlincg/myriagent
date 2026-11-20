@@ -365,9 +365,10 @@ func TestBackgroundCompletionStartsCliTurn(t *testing.T) {
 }
 
 func TestContextUsageAndTokens(t *testing.T) {
-	h, tv := newTestHub(t)
+	// 先換時鐘再開中樞（背景的 goroutine 會讀它）；中樞在 Cleanup 裡先關掉才換回來
 	tokenClock = func() time.Time { return time.Date(2026, 11, 20, 10, 0, 0, 0, time.Local) }
 	t.Cleanup(func() { tokenClock = time.Now })
+	h, tv := newTestHub(t)
 	id := tv.newDraft()
 	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "你好"})
 	tv.waitAssistant("回覆", "收到：你好")

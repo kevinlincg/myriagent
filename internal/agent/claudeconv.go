@@ -180,6 +180,9 @@ func (claudeProvider) Close(c *Conv) {
 // claudeProcessGoneHooks：程序關閉或結束時清掉跟著程序的狀態（背景工作、目標…）
 var claudeProcessGoneHooks []func(c *Conv)
 
+// claudeExitHandlers：程序自己結束（不是 app 關的）時看 stderr 決定要做什麼（續接不到…；持有 h.mu）
+var claudeExitHandlers []func(h *Hub, c *Conv, stderr string)
+
 func (claudeProvider) RefreshAccount(h *Hub, a *Account) { refreshClaudeAccount(h, a) }
 
 // SetOption：模型與權限模式在執行中也能即時套用；推理強度只能在啟動時帶
@@ -210,6 +213,9 @@ func (h *Hub) onClaudeExit(convID string, sess *claude.Session, err error, stder
 	c.x.claude.reset()
 	for _, f := range claudeProcessGoneHooks {
 		f(c)
+	}
+	for _, f := range claudeExitHandlers {
+		f(h, c, stderr)
 	}
 	h.closeOpenCards(c, "CLI 已重新啟動，這張卡已失效；代理會視需要重新提出")
 	for _, it := range c.Items {

@@ -339,6 +339,8 @@ func (h *Hub) clearConversation(v *View, c *Conv) {
 	c.Meta.SessionID = ""
 	c.Meta.SessionStarted = false
 	c.Meta.LastTurn = ""
+	c.Meta.ResumeAt, c.Meta.ForkSource, c.Meta.HistoryRecap = "", "", ""
+	c.x.ctx = contextUsage{}
 	c.notice(h, "clear", "已清除對話，接下來從頭開始")
 	c.changed()
 }
