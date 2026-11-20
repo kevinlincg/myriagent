@@ -135,6 +135,19 @@ type Header struct {
 	PendingAccount   any       `json:"pendingAccount"`
 	Restart          any       `json:"restart"`
 	LastPrompt       *Prompt   `json:"lastPrompt"`
+	// Claude 的自訂代理、輸出風格、/goal（選用：沒有就省略）
+	Agent        string   `json:"agent,omitempty"`
+	Agents       []Option `json:"agents,omitempty"`
+	OutputStyle  *string  `json:"outputStyle,omitempty"`
+	OutputStyles []string `json:"outputStyles,omitempty"`
+	Goal         any      `json:"goal,omitempty"`
+	Ephemeral    bool     `json:"ephemeral,omitempty"`
+	// 子代理的即時用量（項目 id → {tokens, tools, ms, last, done}）、閒置的開始時間、快取過期後重送的成本、能不能移到背景、等額度重置
+	Subagents     any    `json:"subagents,omitempty"`
+	IdleSince     *int64 `json:"idleSince,omitempty"`
+	ColdResume    any    `json:"coldResume,omitempty"`
+	CanBackground bool   `json:"canBackground,omitempty"`
+	QuotaWait     any    `json:"quotaWait,omitempty"`
 }
 
 type Prompt struct {
@@ -177,13 +190,19 @@ type PlanStep struct {
 }
 
 type Attachment struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	Kind     string  `json:"kind"`
-	Size     string  `json:"size"`
-	Path     string  `json:"path"`
-	ThumbURL *string `json:"thumbUrl"`
-	URL      *string `json:"url"`
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Kind      string  `json:"kind"`
+	Size      string  `json:"size"`
+	Path      string  `json:"path"`
+	ThumbURL  *string `json:"thumbUrl"`
+	URL       *string `json:"url"`
+	VideoInfo *string `json:"videoInfo"`
+
+	// 以下只在宿主：給模型看的圖（圖片本身或縮圖、影片的畫面）、影片畫面的秒數與長度
+	ModelImages []string  `json:"modelImages,omitempty"`
+	Frames      []float64 `json:"frames,omitempty"`
+	Duration    *float64  `json:"duration,omitempty"`
 }
 
 // Item 是對話裡的一筆（docs/web-protocol.md 的 Item）。存檔也用同一個形狀（items.json）。
@@ -216,11 +235,15 @@ type Item struct {
 	Text      string `json:"text,omitempty"`
 	ToolUseID string `json:"toolUseId,omitempty"`
 	RequestID string `json:"requestId,omitempty"`
+	// User：寫給 CLI 的訊息 uuid（Claude 的回溯、取消插入以它指名那則）
+	CliUUID string `json:"cliUuid,omitempty"`
 }
 
 type QueuedMessage struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
+	// 這則帶的附件（只在宿主；畫面上的文字另加「（附 N 個檔案）」）
+	Attachments []Attachment `json:"-"`
 }
 
 type Composer struct {
@@ -229,4 +252,11 @@ type Composer struct {
 	BusyText    *string         `json:"busyText"`
 	Queue       []QueuedMessage `json:"queue"`
 	Steering    *string         `json:"steering"`
+	Steered     *SteeredRef     `json:"steered"`
+}
+
+// SteeredRef：最近插進這一輪、還可以試著取消的那則
+type SteeredRef struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
 }

@@ -37,7 +37,11 @@ func registerProvider(name string, p Provider) { providers[name] = p }
 func (h *Hub) provider(c *Conv) Provider { return providers[c.Meta.Provider] }
 
 // startTurn 送出一則訊息、開始一輪（呼叫時持有 h.mu）
-func (h *Hub) startTurn(c *Conv, text string) {
+func (h *Hub) startTurn(c *Conv, text string) { h.startTurnWith(c, text, nil) }
+
+// startTurnWith 送出一則帶附件的訊息。附件的說明（路徑、影片畫面）接在文字後面，圖片以 base64 交給 Send；
+// 原始的附件放在 c.x.sendAttachments，要自己處理附件的代理（例如只收文字的）可以改用它
+func (h *Hub) startTurnWith(c *Conv, text string, atts []Attachment) {
 	p := h.provider(c)
 	if p == nil {
 		c.errorItem(fmt.Sprintf("這一版還不支援 %s 的對話", c.Meta.Provider))
@@ -47,12 +51,22 @@ func (h *Hub) startTurn(c *Conv, text string) {
 	user := c.addItem("User")
 	user.Text = text
 	user.HTML = renderUserText(text)
+	user.Attachments = atts
 	c.running, c.stopping = true, false
 	c.startedAt = nowMs()
 	c.status = "思考中…"
 	c.Meta.UpdatedAt = nowMs()
+	for _, f := range turnStartHooks {
+		f(h, c, user)
+	}
 	c.changed()
-	if err := p.Send(h, c, text, nil); err != nil {
+	c.dirtyComp = true
+	full, images := attachmentPayload(text, atts)
+	user.CliUUID = newUUID()
+	c.x.sendAttachments, c.x.sendUUID = atts, user.CliUUID
+	err := p.Send(h, c, full, images)
+	c.x.sendAttachments, c.x.sendUUID = nil, ""
+	if err != nil {
 		c.running = false
 		c.status = ""
 		c.errorItem("沒辦法開始這一輪：" + err.Error())
@@ -60,8 +74,19 @@ func (h *Hub) startTurn(c *Conv, text string) {
 	h.kick()
 }
 
-// endTurn 是各家在一輪結束時呼叫的共用收尾：清掉串流狀態、標未讀、接著送佇列
-func (h *Hub) endTurn(c *Conv) {
+// 一輪的結果（finishTurn）
+const (
+	outcomeCompleted   = "completed"
+	outcomeInterrupted = "interrupted"
+	outcomeFailed      = "failed"
+)
+
+// endTurn 是各家在一輪正常結束時呼叫的共用收尾（同 finishTurn(c, outcomeCompleted)）
+func (h *Hub) endTurn(c *Conv) { h.finishTurn(c, outcomeCompleted) }
+
+// finishTurn：一輪結束的共用收尾：清掉串流狀態、標未讀；只有正常結束時接著送佇列（C# CompleteTurn：
+// 被停止或失敗時佇列暫停，按送出〔空白送出〕才從第一則接著送）
+func (h *Hub) finishTurn(c *Conv, outcome string) {
 	c.running, c.stopping = false, false
 	c.status = ""
 	c.Meta.UpdatedAt = nowMs()
@@ -71,13 +96,40 @@ func (h *Hub) endTurn(c *Conv) {
 			h.notify(c, "代理已回覆")
 		}
 	}
+	switch outcome {
+	case outcomeFailed:
+		if len(c.queue) > 0 && !c.x.retryScheduled {
+			c.notice(h, "", "排隊的訊息已暫停，按送出繼續")
+		}
+	case outcomeInterrupted:
+		c.notice(h, "", stoppedTurnNotice(len(c.queue) > 0, c.x.bg.count()))
+	}
+	for _, f := range turnEndHooks {
+		f(h, c, outcome)
+	}
 	c.changed()
-	if len(c.queue) > 0 {
+	c.dirtyComp = true
+	if outcome == outcomeCompleted && len(c.queue) > 0 {
 		next := c.queue[0]
 		c.queue = c.queue[1:]
-		c.dirtyComp = true
-		h.startTurn(c, next.Text)
+		h.startTurnWith(c, next.Text, next.Attachments)
 	}
+}
+
+// stoppedTurnNotice：按了停止之後的說明（BackgroundWorkRules.StoppedTurnNotice）。Claude 按停止不砍背景工作：還有背景工作在跑時說明它們繼續執行
+func stoppedTurnNotice(queuePaused bool, backgroundLeft int) string {
+	head := "已停止這一輪"
+	if queuePaused {
+		head = "已停止這一輪（排隊的訊息暫停，按送出繼續）"
+	}
+	if backgroundLeft <= 0 {
+		return head
+	}
+	what := "背景工作"
+	if backgroundLeft > 1 {
+		what = fmt.Sprintf("%d 個背景工作", backgroundLeft)
+	}
+	return head + "。" + what + "繼續執行，完成時 Claude 會收到通知並接著處理；要停下按狀態列的「停止」。"
 }
 
 // closeSession 結束程序（下一則訊息以新的設定重開）

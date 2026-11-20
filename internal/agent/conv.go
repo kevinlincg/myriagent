@@ -30,7 +30,16 @@ type ConvMeta struct {
 	SessionStarted   bool   `json:"sessionStarted"`
 	Seq              int64  `json:"seq"`
 	LastTurn         string `json:"lastTurn,omitempty"`
-	IsDraft          bool   `json:"-"`
+	// Claude：自訂主代理（--agent；空＝預設）、輸出風格（空＝照帳戶設定）
+	Agent       string `json:"agent,omitempty"`
+	OutputStyle string `json:"outputStyle,omitempty"`
+	// 回溯的分支點（下一次啟動以 --resume-session-at 這個訊息 uuid＋--fork-session 分支）
+	ResumeAt string `json:"resumeAt,omitempty"`
+	// 延伸出來的對話：原對話逐字稿的副本（第一次啟動以 --resume 它＋--fork-session 分支）
+	ForkSource string `json:"forkSource,omitempty"`
+	// 臨時對話（quickChat）：不列在清單，關掉面板就刪
+	Ephemeral bool `json:"ephemeral,omitempty"`
+	IsDraft   bool `json:"-"`
 }
 
 // Conv 是一個對話：存檔的部分（Meta、Items）與執行中的狀態
@@ -54,6 +63,9 @@ type Conv struct {
 	toolItems  map[string]*Item
 	// 等使用者回應的 CLI 請求：項目 id → 請求
 	pending map[string]*pendingRequest
+
+	// 附件、插入、子代理、背景工作、上下文用量…（convext.go）
+	x convExt
 
 	dirtyItems  map[string]bool
 	dirtyHeader bool
@@ -249,6 +261,9 @@ func (h *Hub) header(c *Conv) Header {
 		hd.LastTurn = &lt
 	}
 	hd.LastPrompt = c.lastPrompt()
+	for _, f := range headerDecorators {
+		f(h, c, &hd)
+	}
 	return hd
 }
 
@@ -279,7 +294,17 @@ func (c *Conv) lastPrompt() *Prompt {
 }
 
 func (c *Conv) composer() Composer {
-	return Composer{Attachments: []Attachment{}, Queue: append([]QueuedMessage{}, c.queue...)}
+	comp := Composer{Attachments: []Attachment{}, Queue: []QueuedMessage{}}
+	for _, q := range c.queue {
+		if len(q.Attachments) > 0 {
+			q.Text = strings.TrimSpace(fmt.Sprintf("%s（附 %d 個檔案）", q.Text, len(q.Attachments)))
+		}
+		comp.Queue = append(comp.Queue, q)
+	}
+	for _, f := range composerDecorators {
+		f(c, &comp)
+	}
+	return comp
 }
 
 const pageSize = 80

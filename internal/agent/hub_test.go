@@ -33,6 +33,9 @@ func newTestHub(t *testing.T) (*Hub, *testView) {
 	h.loadAccounts()
 	h.loadConversations()
 	go h.flushLoop()
+	for _, f := range startHooks {
+		go f(h)
+	}
 	tv := &testView{t: t, h: h}
 	tv.v = h.addView(func(b []byte) error {
 		var m map[string]any
@@ -63,8 +66,53 @@ func (tv *testView) wait(what string, ok func(map[string]any) bool) map[string]a
 		tv.mu.Unlock()
 		time.Sleep(20 * time.Millisecond)
 	}
+	tv.mu.Lock()
+	for i := max(0, len(tv.msgs)-25); i < len(tv.msgs); i++ {
+		b, _ := json.Marshal(tv.msgs[i])
+		tv.t.Logf("收到 %d：%.400s", i, b)
+	}
+	tv.mu.Unlock()
 	tv.t.Fatalf("等不到：%s", what)
 	return nil
+}
+
+// find 找已經收到、符合條件的第一則（沒有回 nil）
+func (tv *testView) find(ok func(map[string]any) bool) map[string]any {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	for _, m := range tv.msgs {
+		if ok(m) {
+			return m
+		}
+	}
+	return nil
+}
+
+// index 符合條件的第一則的位置（沒有回 -1）
+func (tv *testView) index(ok func(map[string]any) bool) int {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	for i, m := range tv.msgs {
+		if ok(m) {
+			return i
+		}
+	}
+	return -1
+}
+
+// indexAfter 從 start 開始找符合條件的第一則（start < 0 或找不到回 -1）
+func (tv *testView) indexAfter(start int, ok func(map[string]any) bool) int {
+	if start < 0 {
+		return -1
+	}
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	for i := start; i < len(tv.msgs); i++ {
+		if ok(tv.msgs[i]) {
+			return i
+		}
+	}
+	return -1
 }
 
 func itemOf(m map[string]any) map[string]any {
@@ -191,22 +239,35 @@ func TestQuestionAnswer(t *testing.T) {
 	})
 }
 
-func TestQueueWhileRunningAndStop(t *testing.T) {
+// 停止中送出的訊息排進佇列（插不進正在停下的一輪）；被停止的一輪結束時佇列暫停（C# CompleteTurn），空白送出才接著送
+func TestQueueWhileStoppingPausesAfterStop(t *testing.T) {
 	_, tv := newTestHub(t)
 	id := tv.newDraft()
-	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "慢一點"})
+	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "很慢一點"})
 	tv.wait("執行中", func(m map[string]any) bool {
 		hd, _ := m["header"].(map[string]any)
 		return m["type"] == "header" && hd["running"] == true
 	})
+	tv.send(map[string]any{"cmd": "stop", "conversationId": id})
 	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "第二則"})
 	tv.wait("排進佇列", func(m map[string]any) bool {
 		c, _ := m["composer"].(map[string]any)
 		q, _ := c["queue"].([]any)
 		return m["type"] == "composer" && len(q) == 1
 	})
-	tv.send(map[string]any{"cmd": "stop", "conversationId": id})
-	// 停止後這一輪結束，佇列接著送出
+	tv.wait("已停止的提示", func(m map[string]any) bool {
+		x := itemOf(m)
+		return x != nil && x["kind"] == "Notice" && strings.Contains(x["html"].(string), "排隊的訊息暫停")
+	})
+	time.Sleep(300 * time.Millisecond)
+	if tv.find(func(m map[string]any) bool {
+		x := itemOf(m)
+		return x != nil && x["kind"] == "Assistant" && strings.Contains(x["html"].(string), "收到：第二則")
+	}) != nil {
+		t.Fatal("被停止之後佇列不該自動送出")
+	}
+	// 空白送出：從佇列第一則接著送
+	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": ""})
 	tv.wait("佇列送出", func(m map[string]any) bool {
 		x := itemOf(m)
 		return x != nil && x["kind"] == "Assistant" && strings.Contains(x["html"].(string), "收到：第二則")

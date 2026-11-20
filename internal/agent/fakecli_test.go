@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // 測試用的假 CLI：測試執行檔本身在 MYRIAGENT_FAKE_CLI 有值時改當成那一家的 CLI（照它的 stdin／stdout 協定回應），
@@ -35,94 +36,319 @@ func emit(w *bufio.Writer, v any) {
 	w.Flush()
 }
 
-// fakeClaude：照 claude -p 的 stream-json 回應。訊息文字決定劇本：
+// fakeClaudeState：假 claude 的狀態（一個程序一份）
+type fakeClaudeState struct {
+	out     *bufio.Writer
+	in      chan map[string]any
+	turn    int
+	waiting map[string]string // control request id → 劇本
+	args    string
+	// 這個程序的 modelUsage 累計（result 帶）
+	usage map[string]int64
+}
+
+// fakeClaude：照 claude -p 的 stream-json 回應（2.1.329 實測的形狀：command_lifecycle、回送的使用者訊息、result 的 user_message_uuid）。
+// 訊息文字決定劇本：
 //   - 含「工具」：先要求核准一個 Bash 指令，核准後回工具結果
 //   - 含「提問」：AskUserQuestion，收到答案後把答案說出來
-//   - 其他：串流一段文字回覆
+//   - 含「慢」：串流一段文字後不結束，等停止（interrupt）或插入的訊息（沒有工具邊界：先以這一則的 result 結束，再以插入的那則開下一輪）；
+//     含「很慢」時停止要 500ms 才生效
+//   - 含「長工具」：執行一個前景指令，指令執行中插入的訊息併進同一輪（只有一個 result）；指令在收到 stdin 的下一行之後 300ms 才結束
+//   - 含「背景」：以 run_in_background 開一個背景指令（bg1）；含「背景完成」時 300ms 後背景指令完成，CLI 自己開一輪
+//   - 含「子代理」：Agent 工具，子代理的過程與用量（task_progress、task_notification）
+//   - 含「失敗」：這一輪以錯誤結束
+//   - 其他：串流一段文字回覆（有圖片時說幾張）
 func fakeClaude() {
-	in := bufio.NewScanner(os.Stdin)
-	in.Buffer(make([]byte, 1<<20), 64<<20)
-	out := bufio.NewWriter(os.Stdout)
-	var args = strings.Join(os.Args[1:], " ")
-	emit(out, map[string]any{"type": "system", "subtype": "init", "session_id": "s", "permissionMode": "default", "args": args})
-	turn := 0
-	waiting := map[string]string{} // control request id → 劇本
-	for in.Scan() {
-		var msg map[string]any
-		if json.Unmarshal(in.Bytes(), &msg) != nil {
-			continue
+	st := &fakeClaudeState{out: bufio.NewWriter(os.Stdout), in: make(chan map[string]any, 100), waiting: map[string]string{}, args: strings.Join(os.Args[1:], " "), usage: map[string]int64{}}
+	go func() {
+		in := bufio.NewScanner(os.Stdin)
+		in.Buffer(make([]byte, 1<<20), 64<<20)
+		for in.Scan() {
+			var msg map[string]any
+			if json.Unmarshal(in.Bytes(), &msg) == nil {
+				st.in <- msg
+			}
 		}
-		switch msg["type"] {
-		case "control_request":
-			req, _ := msg["request"].(map[string]any)
-			id, _ := msg["request_id"].(string)
-			switch req["subtype"] {
-			case "initialize":
-				emit(out, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": id, "response": map[string]any{
-					"commands": []any{map[string]any{"name": "compact", "description": "壓縮對話", "argumentHint": ""}},
-					"models":   []any{map[string]any{"value": "default", "displayName": "預設"}, map[string]any{"value": "opus", "displayName": "Opus", "supportedEffortLevels": []any{"low", "high"}}},
-					"account":  map[string]any{"email": "fake@example.com", "subscriptionType": "max"},
-				}}})
-			case "interrupt":
-				emit(out, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": id, "response": map[string]any{}}})
-				emit(out, map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": false, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1}})
-			default:
-				emit(out, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": id, "response": map[string]any{}}})
-			}
-		case "control_response":
-			resp, _ := msg["response"].(map[string]any)
-			id, _ := resp["request_id"].(string)
-			inner, _ := resp["response"].(map[string]any)
-			script := waiting[id]
-			delete(waiting, id)
-			turn++
-			mid := fmt.Sprintf("m%d", turn)
-			switch script {
-			case "tool":
-				if inner["behavior"] == "allow" {
-					emit(out, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "tu1", "content": "hello\n"}}}})
-					streamText(out, mid, "指令跑完了")
-				} else {
-					emit(out, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "tu1", "content": inner["message"], "is_error": true}}}})
-					streamText(out, mid, "好，不跑了")
-				}
-			case "question":
-				up, _ := inner["updatedInput"].(map[string]any)
-				ans, _ := up["answers"].(map[string]any)
-				streamText(out, mid, fmt.Sprintf("你選了 %v", ans["要哪一個？"]))
-			}
-			emit(out, map[string]any{"type": "result", "subtype": "success", "is_error": false, "usage": map[string]any{"input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 20}})
-		case "user":
-			m, _ := msg["message"].(map[string]any)
-			content, _ := m["content"].([]any)
-			text := ""
-			for _, c := range content {
-				cm, _ := c.(map[string]any)
-				if t, ok := cm["text"].(string); ok {
-					text += t
-				}
-			}
-			turn++
-			mid := fmt.Sprintf("m%d", turn)
-			switch {
-			case strings.Contains(text, "工具"):
-				emit(out, map[string]any{"type": "assistant", "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": map[string]any{"command": "echo hello"}}}}})
-				waiting["cr1"] = "tool"
-				emit(out, map[string]any{"type": "control_request", "request_id": "cr1", "request": map[string]any{"subtype": "can_use_tool", "tool_name": "Bash", "input": map[string]any{"command": "echo hello"}, "tool_use_id": "tu1",
-					"permission_suggestions": []any{map[string]any{"type": "addRules", "behavior": "allow", "rules": []any{map[string]any{"toolName": "Bash", "ruleContent": "echo:*"}}, "destination": "localSettings"}}}})
-			case strings.Contains(text, "提問"):
-				waiting["cr2"] = "question"
-				emit(out, map[string]any{"type": "control_request", "request_id": "cr2", "request": map[string]any{"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": map[string]any{
-					"questions": []any{map[string]any{"question": "要哪一個？", "header": "選擇", "multiSelect": false, "options": []any{map[string]any{"label": "甲"}, map[string]any{"label": "乙"}}}}}}})
-			case strings.Contains(text, "慢"):
-				streamText(out, mid, "慢慢來")
-				// 不送 result：等 interrupt
-			default:
-				streamText(out, mid, "收到："+text)
-				emit(out, map[string]any{"type": "result", "subtype": "success", "is_error": false, "usage": map[string]any{"input_tokens": 10, "output_tokens": 5}})
-			}
+		close(st.in)
+	}()
+	emit(st.out, map[string]any{"type": "system", "subtype": "init", "session_id": "s", "permissionMode": "default", "args": st.args})
+	for msg := range st.in {
+		st.handle(msg)
+	}
+}
+
+// handle 處理一行（閒置時）
+func (st *fakeClaudeState) handle(msg map[string]any) {
+	switch msg["type"] {
+	case "control_request":
+		st.control(msg)
+	case "control_response":
+		st.cardResponse(msg)
+	case "user":
+		st.userTurn(msg)
+	}
+}
+
+func (st *fakeClaudeState) ok(id string, resp map[string]any) {
+	emit(st.out, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": id, "response": resp}})
+}
+
+// control 回應 app 的控制請求；回 true＝這是 interrupt
+func (st *fakeClaudeState) control(msg map[string]any) bool {
+	req, _ := msg["request"].(map[string]any)
+	id, _ := msg["request_id"].(string)
+	switch req["subtype"] {
+	case "initialize":
+		st.ok(id, map[string]any{
+			"commands":                []any{map[string]any{"name": "compact", "description": "壓縮對話", "argumentHint": ""}},
+			"models":                  []any{map[string]any{"value": "default", "displayName": "預設"}, map[string]any{"value": "opus", "displayName": "Opus", "supportedEffortLevels": []any{"low", "high"}}},
+			"account":                 map[string]any{"email": "fake@example.com", "subscriptionType": "max"},
+			"agents":                  []any{map[string]any{"name": "reviewer", "description": "審查程式碼"}},
+			"output_style":            "default",
+			"available_output_styles": []any{"default", "Explanatory"},
+		})
+	case "interrupt":
+		st.ok(id, map[string]any{})
+		return true
+	case "get_context_usage":
+		st.ok(id, map[string]any{"rawMaxTokens": 200000, "maxTokens": 200000, "autoCompactThreshold": 160000, "isAutoCompactEnabled": true, "coldResumeQuota": map[string]any{"percentPerMillionTokens": 0.9, "minPercent": 5}})
+	case "get_task_output":
+		if req["task_id"] == "bg1" {
+			st.ok(id, map[string]any{"output": "第一行\n第二行\n", "total_bytes": 20, "truncated": false})
+		} else {
+			emit(st.out, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": id, "error": "no such task"}})
+		}
+	case "stop_task":
+		st.ok(id, map[string]any{})
+		emit(st.out, map[string]any{"type": "system", "subtype": "task_notification", "task_id": req["task_id"], "tool_use_id": "tu-bg", "status": "stopped"})
+		emit(st.out, map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []any{}})
+	case "cancel_async_message":
+		st.ok(id, map[string]any{"cancelled": true})
+	default:
+		st.ok(id, map[string]any{})
+	}
+	return false
+}
+
+func userText(msg map[string]any) (string, int) {
+	m, _ := msg["message"].(map[string]any)
+	content, _ := m["content"].([]any)
+	text, images := "", 0
+	for _, c := range content {
+		cm, _ := c.(map[string]any)
+		if t, ok := cm["text"].(string); ok {
+			text += t
+		}
+		if cm["type"] == "image" {
+			images++
 		}
 	}
+	// 附件說明（app 接在訊息後面的）不算劇本的關鍵字
+	text, _, _ = strings.Cut(text, "\n\n---\n使用者附加了")
+	return text, images
+}
+
+// begin：一則使用者訊息開始處理（command_lifecycle started、回送）
+func (st *fakeClaudeState) begin(msg map[string]any) string {
+	uuid, _ := msg["uuid"].(string)
+	if uuid != "" {
+		emit(st.out, map[string]any{"type": "command_lifecycle", "state": "started", "command_uuid": uuid})
+	}
+	emit(st.out, map[string]any{"type": "system", "subtype": "init", "session_id": "s"})
+	emit(st.out, map[string]any{"type": "user", "uuid": uuid, "isReplay": true, "message": msg["message"]})
+	return uuid
+}
+
+func (st *fakeClaudeState) queued(msg map[string]any) {
+	if uuid, _ := msg["uuid"].(string); uuid != "" {
+		emit(st.out, map[string]any{"type": "command_lifecycle", "state": "queued", "command_uuid": uuid})
+	}
+}
+
+func (st *fakeClaudeState) result(uuid string, ok bool, text string) {
+	st.usage["in"] += 100
+	st.usage["out"] += 20
+	r := map[string]any{"type": "result", "subtype": "success", "is_error": false, "user_message_uuid": uuid,
+		"usage":      map[string]any{"input_tokens": 10, "output_tokens": 5},
+		"modelUsage": map[string]any{"claude-fake": map[string]any{"inputTokens": st.usage["in"], "outputTokens": st.usage["out"], "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "contextWindow": 1000000}},
+	}
+	if !ok {
+		r["subtype"], r["is_error"], r["result"] = "error_during_execution", true, text
+	}
+	emit(st.out, r)
+	if uuid != "" {
+		emit(st.out, map[string]any{"type": "command_lifecycle", "state": "completed", "command_uuid": uuid})
+	}
+}
+
+func (st *fakeClaudeState) mid() string {
+	st.turn++
+	return fmt.Sprintf("m%d", st.turn)
+}
+
+// next 等下一行（逾時回 nil）
+func (st *fakeClaudeState) next(d time.Duration) map[string]any {
+	select {
+	case m, ok := <-st.in:
+		if !ok {
+			os.Exit(0)
+		}
+		return m
+	case <-time.After(d):
+		return nil
+	}
+}
+
+func (st *fakeClaudeState) userTurn(msg map[string]any) {
+	st.queued(msg)
+	uuid := st.begin(msg)
+	text, images := userText(msg)
+	mid := st.mid()
+	switch {
+	case strings.Contains(text, "工具") && !strings.Contains(text, "長工具"):
+		emit(st.out, map[string]any{"type": "assistant", "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": map[string]any{"command": "echo hello"}}}}})
+		st.waiting["cr1"] = "tool:" + uuid
+		emit(st.out, map[string]any{"type": "control_request", "request_id": "cr1", "request": map[string]any{"subtype": "can_use_tool", "tool_name": "Bash", "input": map[string]any{"command": "echo hello"}, "tool_use_id": "tu1",
+			"permission_suggestions": []any{map[string]any{"type": "addRules", "behavior": "allow", "rules": []any{map[string]any{"toolName": "Bash", "ruleContent": "echo:*"}}, "destination": "localSettings"}}}})
+	case strings.Contains(text, "提問"):
+		st.waiting["cr2"] = "question:" + uuid
+		emit(st.out, map[string]any{"type": "control_request", "request_id": "cr2", "request": map[string]any{"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": map[string]any{
+			"questions": []any{map[string]any{"question": "要哪一個？", "header": "選擇", "multiSelect": false, "options": []any{map[string]any{"label": "甲"}, map[string]any{"label": "乙"}}}}}}})
+	case strings.Contains(text, "慢"):
+		streamText(st.out, mid, "慢慢來")
+		// 不送 result：等停止或插入的訊息
+		for {
+			m := st.next(time.Hour)
+			switch m["type"] {
+			case "control_request":
+				if st.control(m) {
+					if strings.Contains(text, "很慢") {
+						time.Sleep(500 * time.Millisecond) // 停止要一點時間才生效
+					}
+					emit(st.out, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "[Request interrupted by user]"}}}})
+					st.result(uuid, false, "")
+					return
+				}
+			case "user":
+				// 沒有工具邊界：先以這一則的 result 結束，再以插入的那則開下一輪
+				st.queued(m)
+				st.result(uuid, true, "")
+				st.userTurn2(m)
+				return
+			}
+		}
+	case strings.Contains(text, "長工具"):
+		emit(st.out, map[string]any{"type": "stream_event", "event": map[string]any{"type": "message_start", "message": map[string]any{"id": mid, "model": "claude-fake", "usage": map[string]any{"input_tokens": 3, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 1000, "output_tokens": 1}}}})
+		emit(st.out, map[string]any{"type": "assistant", "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "tool_use", "id": "tu-long", "name": "Bash", "input": map[string]any{"command": "sleep 5"}}}}})
+		emit(st.out, map[string]any{"type": "system", "subtype": "task_started", "task_id": "fg1", "tool_use_id": "tu-long", "is_backgrounded": false, "task_type": "local_bash"})
+		var steered []map[string]any
+		for {
+			m := st.next(time.Hour)
+			if m["type"] == "user" {
+				st.queued(m)
+				steered = append(steered, m)
+				// 再等一下：給取消插入的請求機會
+				if c := st.next(300 * time.Millisecond); c != nil && c["type"] == "control_request" {
+					req, _ := c["request"].(map[string]any)
+					st.control(c)
+					if req["subtype"] == "cancel_async_message" {
+						steered = steered[:len(steered)-1]
+					}
+				}
+				break
+			}
+			if m["type"] == "control_request" && st.control(m) {
+				st.result(uuid, false, "")
+				return
+			}
+		}
+		emit(st.out, map[string]any{"type": "system", "subtype": "task_notification", "task_id": "fg1", "tool_use_id": "tu-long", "status": "completed"})
+		emit(st.out, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "tu-long", "content": "done"}}}})
+		reply := "指令跑完了"
+		for _, m := range steered {
+			st.begin(m)
+			t, _ := userText(m)
+			reply += "；也收到：" + t
+		}
+		streamText(st.out, st.mid(), reply)
+		st.result(uuid, true, "")
+	case strings.Contains(text, "背景"):
+		emit(st.out, map[string]any{"type": "assistant", "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "tool_use", "id": "tu-bg", "name": "Bash", "input": map[string]any{"command": "npm test", "description": "跑測試", "run_in_background": true}}}}})
+		emit(st.out, map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []any{map[string]any{"task_id": "bg1", "task_type": "local_bash", "description": "跑測試"}}})
+		emit(st.out, map[string]any{"type": "system", "subtype": "task_started", "task_id": "bg1", "tool_use_id": "tu-bg", "is_backgrounded": true, "task_type": "local_bash"})
+		emit(st.out, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "tu-bg", "content": "Command running in background with ID: bg1"}}}})
+		streamText(st.out, st.mid(), "在背景跑測試")
+		st.result(uuid, true, "")
+		if strings.Contains(text, "背景完成") {
+			time.Sleep(300 * time.Millisecond)
+			emit(st.out, map[string]any{"type": "system", "subtype": "task_notification", "task_id": "bg1", "tool_use_id": "tu-bg", "status": "completed"})
+			emit(st.out, map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []any{}})
+			emit(st.out, map[string]any{"type": "system", "subtype": "init", "session_id": "s"})
+			streamText(st.out, st.mid(), "背景的測試跑完了")
+			st.result("", true, "")
+		}
+	case strings.Contains(text, "子代理"):
+		emit(st.out, map[string]any{"type": "assistant", "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "tool_use", "id": "tu-ag", "name": "Agent", "input": map[string]any{"description": "找檔案", "prompt": "找出所有 go 檔"}}}}})
+		emit(st.out, map[string]any{"type": "system", "subtype": "task_started", "task_id": "ag1", "tool_use_id": "tu-ag", "is_backgrounded": false, "task_type": "local_agent"})
+		emit(st.out, map[string]any{"type": "assistant", "parent_tool_use_id": "tu-ag", "message": map[string]any{"id": "sub1", "content": []any{map[string]any{"type": "tool_use", "id": "s-tu1", "name": "Grep", "input": map[string]any{"pattern": "package"}}}}})
+		emit(st.out, map[string]any{"type": "system", "subtype": "task_progress", "task_id": "ag1", "tool_use_id": "tu-ag", "usage": map[string]any{"total_tokens": 1500, "tool_uses": 1, "duration_ms": 1000}, "last_tool_name": "Grep"})
+		emit(st.out, map[string]any{"type": "user", "parent_tool_use_id": "tu-ag", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "s-tu1", "content": "a.go"}}}})
+		emit(st.out, map[string]any{"type": "system", "subtype": "task_notification", "task_id": "ag1", "tool_use_id": "tu-ag", "status": "completed", "usage": map[string]any{"total_tokens": 2500, "tool_uses": 1, "duration_ms": 2000}})
+		emit(st.out, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "tu-ag", "content": "找到 1 個檔案"}}}})
+		streamText(st.out, st.mid(), "子代理找完了")
+		st.result(uuid, true, "")
+	case strings.Contains(text, "失敗"):
+		st.result(uuid, false, "出錯了")
+	default:
+		st.reply(mid, text, images)
+		st.result(uuid, true, "")
+	}
+}
+
+// userTurn2：插入的那則開的下一輪（已經 queued）
+func (st *fakeClaudeState) userTurn2(m map[string]any) {
+	uuid := st.begin(m)
+	t, images := userText(m)
+	st.reply(st.mid(), t, images)
+	st.result(uuid, true, "")
+}
+
+func (st *fakeClaudeState) reply(mid, text string, images int) {
+	emit(st.out, map[string]any{"type": "stream_event", "event": map[string]any{"type": "message_start", "message": map[string]any{"id": mid, "model": "claude-fake", "usage": map[string]any{"input_tokens": 3, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 1000, "output_tokens": 1}}}})
+	msg := "收到：" + text
+	if images > 0 {
+		msg = fmt.Sprintf("收到 %d 張圖：%s", images, text)
+	}
+	streamText(st.out, mid, msg)
+	emit(st.out, map[string]any{"type": "stream_event", "event": map[string]any{"type": "message_delta", "usage": map[string]any{"input_tokens": 3, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 1000, "output_tokens": 7}}})
+}
+
+// cardResponse：app 回應了核准、問卷（can_use_tool）
+func (st *fakeClaudeState) cardResponse(msg map[string]any) {
+	resp, _ := msg["response"].(map[string]any)
+	id, _ := resp["request_id"].(string)
+	inner, _ := resp["response"].(map[string]any)
+	script := st.waiting[id]
+	delete(st.waiting, id)
+	kind, uuid, _ := strings.Cut(script, ":")
+	mid := st.mid()
+	switch kind {
+	case "tool":
+		if inner["behavior"] == "allow" {
+			emit(st.out, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "tu1", "content": "hello\n"}}}})
+			streamText(st.out, mid, "指令跑完了")
+		} else {
+			emit(st.out, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "tu1", "content": inner["message"], "is_error": true}}}})
+			streamText(st.out, mid, "好，不跑了")
+		}
+	case "question":
+		up, _ := inner["updatedInput"].(map[string]any)
+		ans, _ := up["answers"].(map[string]any)
+		streamText(st.out, mid, fmt.Sprintf("你選了 %v", ans["要哪一個？"]))
+	default:
+		return
+	}
+	st.result(uuid, true, "")
 }
 
 func streamText(out *bufio.Writer, mid, text string) {

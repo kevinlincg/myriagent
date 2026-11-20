@@ -151,7 +151,7 @@ func (h *Hub) handle(v *View, msg map[string]any) {
 		h.setConversationDefault(str(msg, "provider"), str(msg, "key"), msg["value"])
 	case "clientError":
 		log.Printf("網頁錯誤：%v", msg["message"])
-	case "monitor", "promptHistory", "listExternalConversations":
+	case "monitor", "listExternalConversations":
 		// 還沒移植的功能：不回應（網頁照舊顯示，不會卡住）
 	default:
 		if f := commandHandlers[cmd]; f != nil {
@@ -269,34 +269,56 @@ func (h *Hub) newConversation(v *View, accountID string, paneID any) {
 }
 
 func (h *Hub) send(v *View, c *Conv, text string) {
-	text = strings.TrimRight(text, " \t\r\n")
-	if strings.TrimSpace(text) == "" {
-		// 空送：佇列暫停時從第一則接著送
-		if !c.running && len(c.queue) > 0 {
-			next := c.queue[0]
-			c.queue = c.queue[1:]
-			c.dirtyComp = true
-			h.startTurn(c, next.Text)
-		}
-		return
-	}
 	if strings.TrimSpace(text) == "/clear" {
 		h.clearConversation(v, c)
 		return
 	}
+	if c.x.importing > 0 {
+		h.rejectSend(v, c, text, "附件還在處理中，請稍候")
+		return
+	}
+	text = strings.TrimSpace(text)
+	atts := c.x.atts
+	if text == "" && len(atts) == 0 {
+		// 空送：佇列暫停（上一輪被停止或失敗）時從第一則接著送
+		if !c.running && len(c.queue) > 0 {
+			next := c.queue[0]
+			c.queue = c.queue[1:]
+			c.dirtyComp = true
+			h.startTurnWith(c, next.Text, next.Attachments)
+		}
+		return
+	}
 	if c.Meta.IsDraft {
 		c.Meta.IsDraft = false
-		c.Meta.Title = titleFrom(text)
+		title := text
+		if title == "" && len(atts) > 0 {
+			title = atts[0].Name
+		}
+		if c.Meta.Ephemeral {
+			title = "臨時對話"
+		}
+		c.Meta.Title = titleFrom(title)
 		c.Meta.CreatedAt = nowMs()
 		h.settings.LastAccount = c.Meta.AccountID
 		h.saveSettings()
 	}
+	// 附件從輸入區取走（送出、排進佇列或插進這一輪都帶著）
+	c.x.atts = nil
+	c.dirtyComp = true
 	if c.running {
-		c.queue = append(c.queue, QueuedMessage{ID: newID("q"), Text: text})
-		c.dirtyComp = true
+		// 執行中：支援插入的代理直接插進這一輪（先排進佇列，插進去就移出、加成使用者訊息）；插不進去就留在佇列，這一輪正常完成後送出
+		c.queue = append(c.queue, QueuedMessage{ID: newID("q"), Text: text, Attachments: atts})
+		h.steerQueued(c)
 		return
 	}
-	h.startTurn(c, text)
+	h.startTurnWith(c, text, atts)
+}
+
+// rejectSend：沒有送出（網頁把文字還給輸入框）
+func (h *Hub) rejectSend(v *View, c *Conv, text, reason string) {
+	h.sendTo(v, map[string]any{"type": "sendRejected", "conversationId": c.Meta.ID, "text": text, "reason": reason})
+	h.toast(v, reason)
 }
 
 func titleFrom(text string) string {

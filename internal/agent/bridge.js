@@ -61,6 +61,30 @@
       if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
       else queue.push(msg);
     },
+    // 拖放、貼上的檔案（WebView2 的 postMessageWithAdditionalObjects 附 File 物件）：瀏覽器拿不到本機路徑，
+    // 改成讀出內容、以 files:[{name, dataUrl}] 送給 agent（agent 存成附件）。WebSocket 一則最多 64 MB，合計超過 40 MB 就不收
+    postMessageWithAdditionalObjects: function (msg, files) {
+      var list = Array.prototype.slice.call(files || []);
+      var total = 0;
+      for (var i = 0; i < list.length; i++) total += list[i].size || 0;
+      if (!list.length || total > 40 * 1024 * 1024) throw new Error('too large');
+      var out = new Array(list.length);
+      var left = list.length;
+      var post = this.postMessage;
+      list.forEach(function (f, k) {
+        var r = new FileReader();
+        r.onload = function () { out[k] = { name: f.name || '檔案', dataUrl: String(r.result) }; done(); };
+        r.onerror = function () { out[k] = null; done(); };
+        r.readAsDataURL(f);
+      });
+      function done() {
+        if (--left > 0) return;
+        var copy = {};
+        for (var key in msg) copy[key] = msg[key];
+        copy.files = out.filter(Boolean);
+        post(copy);
+      }
+    },
     addEventListener: function (type, fn) { if (type === 'message' && typeof fn === 'function') listeners.push(fn); },
     removeEventListener: function (type, fn) {
       if (type !== 'message') return;

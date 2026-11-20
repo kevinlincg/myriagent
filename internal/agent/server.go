@@ -94,6 +94,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(bridgeJS)
 	case r.URL.Path == "/media":
 		s.hub.serveMedia(w, r)
+	case r.URL.Path == "/thumb":
+		s.hub.serveThumb(w, r)
 	case r.URL.Path == "/" || r.URL.Path == "/index.html":
 		s.serveIndex(w)
 	default:

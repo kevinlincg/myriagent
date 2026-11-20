@@ -64,7 +64,8 @@ func (h *Hub) ensureSession(c *Conv) error {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		resp, err := sess.Control(ctx, map[string]any{"subtype": "initialize", "hooks": nil})
+		// perTaskStopAffordance：app 有逐一停止背景工作的介面（taskStop），按停止只結束這一輪、不砍背景子代理
+		resp, err := sess.Control(ctx, map[string]any{"subtype": "initialize", "hooks": nil, "perTaskStopAffordance": true})
 		if err != nil {
 			log.Printf("claude initialize：%v", err)
 			return
@@ -103,7 +104,12 @@ func (claudeProvider) Send(h *Hub, c *Conv, text string, images [][2]string) err
 	if err := h.ensureSession(c); err != nil {
 		return err
 	}
-	return c.sess.SendUser(text, newUUID(), images)
+	uuid := c.x.sendUUID
+	if uuid == "" {
+		uuid = newUUID()
+	}
+	c.x.claude.begin(uuid)
+	return c.sess.SendUser(text, uuid, images)
 }
 
 func (claudeProvider) Stop(h *Hub, c *Conv) {
@@ -117,9 +123,16 @@ func (claudeProvider) Alive(c *Conv) bool { return c.sess != nil && c.sess.Alive
 func (claudeProvider) Close(c *Conv) {
 	if s := c.sess; s != nil {
 		c.sess = nil
+		c.x.claude.reset()
+		for _, f := range claudeProcessGoneHooks {
+			f(c)
+		}
 		go s.Close(2 * time.Second)
 	}
 }
+
+// claudeProcessGoneHooks：程序關閉或結束時清掉跟著程序的狀態（背景工作、目標…）
+var claudeProcessGoneHooks []func(c *Conv)
 
 func (claudeProvider) RefreshAccount(h *Hub, a *Account) { refreshClaudeAccount(h, a) }
 
@@ -148,16 +161,9 @@ func (h *Hub) onClaudeExit(convID string, sess *claude.Session, err error, stder
 		return
 	}
 	c.sess = nil
-	if c.running {
-		c.running = false
-		msg := "Claude 程序意外結束"
-		if err != nil {
-			msg += "（" + err.Error() + "）"
-		}
-		if t := strings.TrimSpace(lastLines(stderr, 8)); t != "" {
-			msg += "：\n\n```\n" + t + "\n```"
-		}
-		c.errorItem(msg)
+	c.x.claude.reset()
+	for _, f := range claudeProcessGoneHooks {
+		f(c)
 	}
 	h.closeOpenCards(c, "CLI 已重新啟動，這張卡已失效；代理會視需要重新提出")
 	for _, it := range c.Items {
@@ -167,8 +173,30 @@ func (h *Hub) onClaudeExit(convID string, sess *claude.Session, err error, stder
 		}
 	}
 	c.streamText = map[string][]*Item{}
+	c.toolItems = map[string]*Item{}
+	c.curBlock = nil
+	if c.running {
+		if c.stopping {
+			h.finishTurn(c, outcomeInterrupted)
+		} else {
+			c.errorItem(claudeExitMessage(err, stderr))
+			h.finishTurn(c, outcomeFailed)
+		}
+	}
 	c.changed()
 	h.kick()
+}
+
+// claudeExitMessage：程序在一輪中途結束的說明（含 stderr 的最後幾行）
+func claudeExitMessage(err error, stderr string) string {
+	msg := "Claude 程序意外結束"
+	if err != nil {
+		msg += "（" + err.Error() + "）"
+	}
+	if t := strings.TrimSpace(lastLines(stderr, 8)); t != "" {
+		msg += "：\n\n```\n" + t + "\n```"
+	}
+	return msg
 }
 
 func lastLines(s string, n int) string {
@@ -197,6 +225,14 @@ func (h *Hub) onClaudeMessage(convID string, sess *claude.Session, msg map[strin
 	if c == nil || c.sess != sess {
 		return
 	}
+	c.x.lastActivity = nowMs()
+	h.observeClaudeTurn(c, msg)
+	if !c.running && claudeActivity(msg) {
+		h.startCliTurn(c)
+	}
+	for _, f := range claudeObservers {
+		f(h, c, msg)
+	}
 	switch str(msg, "type") {
 	case "system":
 		h.onClaudeSystem(c, msg)
@@ -212,6 +248,13 @@ func (h *Hub) onClaudeMessage(convID string, sess *claude.Session, msg map[strin
 		h.onClaudeControlRequest(c, msg)
 	}
 	h.kick()
+}
+
+// claudeObservers：各功能看 CLI 的每一行（子代理、背景工作、上下文用量、token…；呼叫時持有 h.mu，在畫成項目之前）
+var claudeObservers []func(h *Hub, c *Conv, msg map[string]any)
+
+func registerClaudeObserver(f func(h *Hub, c *Conv, msg map[string]any)) {
+	claudeObservers = append(claudeObservers, f)
 }
 
 func (h *Hub) onClaudeSystem(c *Conv, msg map[string]any) {
@@ -394,7 +437,7 @@ func (h *Hub) onClaudeUser(c *Conv, msg map[string]any) {
 		if it == nil || it.Kind != "Tool" {
 			continue
 		}
-		it.Output = truncateTail(toolResultText(block["content"]), 20000)
+		it.Output = truncateTail(c.subagentOutput(str(block, "tool_use_id"), toolResultText(block["content"])), 20000)
 		if isErr, _ := block["is_error"].(bool); isErr {
 			it.Status = "Failed"
 		} else if it.Status != "Declined" {
@@ -430,6 +473,11 @@ func truncateTail(s string, n int) string {
 }
 
 func (h *Hub) onClaudeResult(c *Conv, msg map[string]any) {
+	t := &c.x.claude
+	// 插進這一輪的訊息還沒開始時到的 result 是前一則的（CLI 接著以插入的那則開下一輪）：不是這一輪的結尾
+	if c.running && t.isResultForOtherTurn(str(msg, "user_message_uuid")) {
+		return
+	}
 	c.curBlock = nil
 	for _, list := range c.streamText {
 		for _, it := range list {
@@ -438,9 +486,22 @@ func (h *Hub) onClaudeResult(c *Conv, msg map[string]any) {
 		}
 	}
 	c.streamText = map[string][]*Item{}
+	isErr, _ := msg["is_error"].(bool)
+	outcome := outcomeCompleted
+	switch {
+	case c.stopping || t.interrupted:
+		// 被停止的一輪（app 或 claude.ai 按停止）是 error_during_execution：顯示成已停止，不是失敗
+		outcome = outcomeInterrupted
+	case isErr || str(msg, "subtype") != "success":
+		outcome = outcomeFailed
+	}
 	for _, it := range c.toolItems {
-		if it.Status == "Running" {
-			it.Status = "Cancelled"
+		if it.Status == "Running" && !c.x.bg.keepsCard(it) {
+			if outcome == outcomeCompleted {
+				it.Status = "Done"
+			} else {
+				it.Status = "Cancelled"
+			}
 			c.touch(it)
 		}
 	}
@@ -448,16 +509,52 @@ func (h *Hub) onClaudeResult(c *Conv, msg map[string]any) {
 	if usage, ok := msg["usage"].(map[string]any); ok {
 		in := num(usage["input_tokens"]) + num(usage["cache_creation_input_tokens"]) + num(usage["cache_read_input_tokens"])
 		out := num(usage["output_tokens"])
-		c.Meta.LastTurn = fmt.Sprintf("輸入 %s・輸出 %s tokens", commas(in), commas(out))
+		c.Meta.LastTurn = turnTokensText(in, out)
+	} else if c.x.turnTokens.input+c.x.turnTokens.output > 0 {
+		// 沒回報（停止、失敗）：用這一輪即時記到的，畫面不會跳回更早一輪（TurnTokenRules.Final）
+		c.Meta.LastTurn = turnTokensText(c.x.turnTokens.input, c.x.turnTokens.output)
 	}
-	if isErr, _ := msg["is_error"].(bool); isErr {
+	if outcome == outcomeFailed {
 		text := str(msg, "result")
+		if text == "" {
+			if errs, ok := msg["errors"].([]any); ok && len(errs) > 0 {
+				var parts []string
+				for _, e := range errs {
+					parts = append(parts, fmt.Sprint(e))
+				}
+				text = strings.Join(parts, "；")
+			}
+		}
 		if text == "" {
 			text = "這一輪失敗了（" + str(msg, "subtype") + "）"
 		}
 		c.errorItem(text)
 	}
-	h.endTurn(c)
+	t.begin("")
+	if !c.running {
+		c.changed()
+		return
+	}
+	h.claudeResultHooks(c, msg, outcome)
+	h.finishTurn(c, outcome)
+}
+
+// claudeResultHandlers：一輪結束（result）時各功能要做的事（在 finishTurn 之前；可以改 outcome 之外的狀態）
+var claudeResultHandlers []func(h *Hub, c *Conv, msg map[string]any, outcome string)
+
+func registerClaudeResultHandler(f func(h *Hub, c *Conv, msg map[string]any, outcome string)) {
+	claudeResultHandlers = append(claudeResultHandlers, f)
+}
+
+func (h *Hub) claudeResultHooks(c *Conv, msg map[string]any, outcome string) {
+	for _, f := range claudeResultHandlers {
+		f(h, c, msg, outcome)
+	}
+}
+
+// turnTokensText：網頁認得的格式（fxrules.parseTurnTokens）
+func turnTokensText(in, out int64) string {
+	return fmt.Sprintf("輸入 %s・輸出 %s tokens", commas(in), commas(out))
 }
 
 func num(v any) int64 {

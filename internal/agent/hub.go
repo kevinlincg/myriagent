@@ -26,6 +26,9 @@ type Hub struct {
 	clis     map[string]*cliInfo
 
 	flushKick chan struct{}
+
+	// 第 1 工作的中樞狀態（convext.go）
+	x hubExt
 }
 
 // View 是一個連上的網頁（一個視窗或瀏覽器分頁）
@@ -257,7 +260,11 @@ func (h *Hub) shutdown() {
 		}
 		h.closeSession(c)
 	}
+	h.x.closed = true
 	h.mu.Unlock()
+	for _, f := range shutdownHooks {
+		f(h)
+	}
 	// 各家的 Close 不等程序結束：給它們一點時間收尾
 	if closing > 0 {
 		time.Sleep(2500 * time.Millisecond)
@@ -273,3 +280,8 @@ func registerInitField(key string, f func(h *Hub, v *View) any) { initExtras[key
 var startHooks []func(h *Hub)
 
 func registerStartHook(f func(h *Hub)) { startHooks = append(startHooks, f) }
+
+// shutdownHooks：結束前要做的事（寫回檔案…；不持有 h.mu）
+var shutdownHooks []func(h *Hub)
+
+func registerShutdownHook(f func(h *Hub)) { shutdownHooks = append(shutdownHooks, f) }
