@@ -173,6 +173,8 @@ func (c *Conv) errorItem(text string) {
 
 // flush 把累積的變更送給開著這個對話的 view；回傳清單是不是要重送
 func (c *Conv) flush(h *Hub) bool {
+	var flushed []*Item
+	headerDirty, compDirty := c.dirtyHeader, c.dirtyComp
 	if len(c.dirtyItems) > 0 {
 		ids := make([]string, 0, len(c.dirtyItems))
 		for id := range c.dirtyItems {
@@ -185,6 +187,7 @@ func (c *Conv) flush(h *Hub) bool {
 					it.HTML = render.Markdown(it.Text)
 				}
 				h.sendToOpen(c.Meta.ID, map[string]any{"type": "item", "conversationId": c.Meta.ID, "item": it})
+				flushed = append(flushed, it)
 			}
 		}
 		c.dirtyItems = map[string]bool{}
@@ -199,7 +202,19 @@ func (c *Conv) flush(h *Hub) bool {
 	}
 	list := c.dirtyList
 	c.dirtyList = false
+	if len(flushed) > 0 || headerDirty || compDirty {
+		for _, f := range flushHooks {
+			f(h, c, flushed, headerDirty, compDirty)
+		}
+	}
 	return list
+}
+
+// flushHooks：對話的變更送給網頁的同時呼叫（持有 h.mu；不能等 I/O）。多電腦同步以它把同一批變更上傳到 Hub（sync_publish.go）
+var flushHooks []func(h *Hub, c *Conv, items []*Item, header, composer bool)
+
+func registerFlushHook(f func(h *Hub, c *Conv, items []*Item, header, composer bool)) {
+	flushHooks = append(flushHooks, f)
 }
 
 func seqOf(c *Conv, id string) int64 {

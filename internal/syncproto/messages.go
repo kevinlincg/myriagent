@@ -115,9 +115,9 @@ type ConvSync struct {
 
 // DeviceState 是電腦的帳戶（網頁的 AccountView）、CLI 狀態與本機政策
 type DeviceState struct {
-	Accounts []json.RawMessage         `json:"accounts"`
+	Accounts []json.RawMessage          `json:"accounts"`
 	Cli      map[string]json.RawMessage `json:"cli"`
-	Policy   Policy                    `json:"policy"`
+	Policy   Policy                     `json:"policy"`
 }
 
 // CommandDelivery 是伺服器送來的遠端指令

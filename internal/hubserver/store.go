@@ -129,11 +129,11 @@ func (s *store) setOwner(o ownerRow) error {
 // ---- 工作階段 ----
 
 type sessionRow struct {
-	IDHash, ShortID                    string
-	CreatedAt, LastSeenAt, LastUvAt    int64
-	IdleExpiresAt, AbsExpiresAt        int64
-	IPFirst, IPLast, UserAgent         string
-	Revoked                            bool
+	IDHash, ShortID                 string
+	CreatedAt, LastSeenAt, LastUvAt int64
+	IdleExpiresAt, AbsExpiresAt     int64
+	IPFirst, IPLast, UserAgent      string
+	Revoked                         bool
 }
 
 func (s *store) insertSession(r sessionRow) error {
@@ -286,11 +286,11 @@ func (s *store) prunePairings(now int64) {
 
 type deviceRow struct {
 	ID, Name, SignedName, MachineName, UserName, PubKey, KeyStorage, AppVersion string
-	TokenHash, PrevTokenHash                                                   string
-	PrevTokenExpires, TokenIssuedAt, CreatedAt, LastSeenAt, RevokedAt          int64
-	RevokeReason                                                               string
-	Removed                                                                    bool
-	Policy, State                                                              string
+	TokenHash, PrevTokenHash                                                    string
+	PrevTokenExpires, TokenIssuedAt, CreatedAt, LastSeenAt, RevokedAt           int64
+	RevokeReason                                                                string
+	Removed                                                                     bool
+	Policy, State                                                               string
 }
 
 const deviceCols = `id,name,signed_name,COALESCE(machine_name,''),COALESCE(user_name,''),pubkey,COALESCE(key_storage,''),COALESCE(app_version,''),

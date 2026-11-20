@@ -296,4 +296,3 @@ func (s *Server) handleDeviceRemove(w http.ResponseWriter, r *http.Request, ss *
 func (s *Server) handleTrust(w http.ResponseWriter, r *http.Request, ss *session) {
 	writeJSON(w, http.StatusOK, map[string]any{"hubIdentitySpki": s.id.SPKI(), "fingerprint": s.id.Fingerprint(), "origin": s.cfg.PublicOrigin})
 }
-

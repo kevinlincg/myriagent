@@ -20,13 +20,13 @@ const (
 type fieldKind int
 
 const (
-	fString   fieldKind = iota // 一般字串 ≤4096
-	fText                      // 送進代理的文字 ≤16000
-	fEnum                      // 列舉（只收列出的名稱）
-	fStringOpt                 // 可以是 null 的字串
-	fAnswers                   // {題目 id: [字串…]}
-	fConvID                    // 伺服器上的對話 id
-	fAccount                   // 帳戶 id（伺服器換成目標電腦的本機 id）
+	fString    fieldKind = iota // 一般字串 ≤4096
+	fText                       // 送進代理的文字 ≤16000
+	fEnum                       // 列舉（只收列出的名稱）
+	fStringOpt                  // 可以是 null 的字串
+	fAnswers                    // {題目 id: [字串…]}
+	fConvID                     // 伺服器上的對話 id
+	fAccount                    // 帳戶 id（伺服器換成目標電腦的本機 id）
 )
 
 type field struct {
@@ -79,7 +79,7 @@ var catalog = map[string]CommandSpec{
 		"accountId":      {kind: fAccount, required: true},
 		"permissionMode": {kind: fEnum, required: true, enum: []string{"Ask", "AcceptEdits", "Plan", "Auto", "FullAccess"}},
 		"model":          {kind: fStringOpt}, "effort": {kind: fStringOpt}, "folder": {kind: fStringOpt}, "title": {kind: fStringOpt},
-		"text":           {kind: fText}}},
+		"text": {kind: fText}}},
 }
 
 // LookupCommand 回型錄裡的指令（不在型錄的回 false）
