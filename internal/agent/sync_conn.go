@@ -164,7 +164,7 @@ func (s *syncer) connectOnce(ctx context.Context) error {
 	policy := s.policyLocked()
 	s.mu.Unlock()
 	hello := syncproto.HelloRequest{ProtocolVersion: syncproto.ProtocolVersion, DeviceID: cfg.DeviceID, BootID: bootID, AppVersion: Version,
-		MachineName: machineName(), UserName: userName(), NonceD: nonceD, ObservedSpkiSHA256: observed, Policy: policy,
+		MachineName: machineName(), UserName: syncUserName(), NonceD: nonceD, ObservedSpkiSHA256: observed, Policy: policy,
 		Features: []string{syncproto.FeatureConv, syncproto.FeatureCmd}}
 	var hr syncproto.HelloResponse
 	sent := time.Now()
