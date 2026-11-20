@@ -181,23 +181,8 @@ func (s *syncer) connectOnce(ctx context.Context) error {
 		}
 		return err
 	}
-	switch syncproto.CheckHubIdentity(cfg.HubSpki, hr.HubIdentitySpki, hr.Rotation, cfg.DeviceID, nonceD, hr.NonceS, observed, hr.ServerTime, hr.HubSig) {
-	case syncproto.IdentityOK:
-	case syncproto.IdentityRotated:
-		s.mu.Lock()
-		if s.cfg != nil {
-			s.cfg.HubSpki = hr.HubIdentitySpki
-			s.saveConfigLocked()
-		}
-		s.mu.Unlock()
-		log.Printf("同步：伺服器身分已輪換，改釘 %s", syncproto.AnchorFingerprint(hr.HubIdentitySpki))
-	case syncproto.IdentityNeedsLocalConfirmation:
-		s.mu.Lock()
-		s.confirm = hr.HubIdentitySpki
-		s.mu.Unlock()
-		return syncFatal{"伺服器的身分金鑰換了：請在 Hub 主機執行 myriagent hub admin status，比對指紋一致才按確認"}
-	default:
-		return errors.New("伺服器身分驗證失敗（簽章不符：可能有中間人）")
+	if err := s.checkHello(&cfg, &hr, nonceD, observed); err != nil {
+		return err
 	}
 	if syncproto.IsClockSkewed(hr.ServerTime, recv) {
 		skew := recv.UnixMilli() - hr.ServerTime
@@ -249,3 +234,27 @@ var bootID = func() string {
 	_, _ = rand.Read(b)
 	return syncproto.B64(b)
 }()
+
+// checkHello 以釘選的伺服器身分、自己看到的 SPKI 與自己送的 nonceD 驗 HelloResponse（第 3 節）；
+// 輪換過而有可信聲明時改釘新的身分，沒有聲明時停下來請使用者本機確認，其他一律當成中間人
+func (s *syncer) checkHello(cfg *syncConfig, hr *syncproto.HelloResponse, nonceD, observed string) error {
+	switch syncproto.CheckHubIdentity(cfg.HubSpki, hr.HubIdentitySpki, hr.Rotation, cfg.DeviceID, nonceD, hr.NonceS, observed, hr.ServerTime, hr.HubSig) {
+	case syncproto.IdentityOK:
+		return nil
+	case syncproto.IdentityRotated:
+		s.mu.Lock()
+		if s.cfg != nil {
+			s.cfg.HubSpki = hr.HubIdentitySpki
+			s.saveConfigLocked()
+		}
+		s.mu.Unlock()
+		log.Printf("同步：伺服器身分已輪換，改釘 %s", syncproto.AnchorFingerprint(hr.HubIdentitySpki))
+		return nil
+	case syncproto.IdentityNeedsLocalConfirmation:
+		s.mu.Lock()
+		s.confirm = hr.HubIdentitySpki
+		s.mu.Unlock()
+		return syncFatal{"伺服器的身分金鑰換了：請在 Hub 主機執行 myriagent hub admin status，比對指紋一致才按確認"}
+	}
+	return errors.New("伺服器身分驗證失敗（簽章不符：可能有中間人）")
+}

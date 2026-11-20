@@ -268,7 +268,9 @@ func TestSyncEndToEnd(t *testing.T) {
 	if r := b.result(cid); r["state"] != "done" {
 		t.Fatalf("遠端 send：%v", r)
 	}
-	b.wait("即時回覆", func(m map[string]any) bool { return m["conversationId"] == sid && itemHTML(m, "Assistant", "收到：從網頁來的") })
+	b.wait("即時回覆", func(m map[string]any) bool {
+		return m["conversationId"] == sid && itemHTML(m, "Assistant", "收到：從網頁來的")
+	})
 	tv.wait("本機也看到", func(m map[string]any) bool { return itemHTML(m, "Assistant", "收到：從網頁來的") })
 
 	// 核准卡：瀏覽器帶 requestDigest 核准；摘要不對回 stale
@@ -287,7 +289,9 @@ func TestSyncEndToEnd(t *testing.T) {
 	if r := b.result(cid); r["state"] != "done" {
 		t.Fatalf("核准：%v", r)
 	}
-	b.wait("工具跑完", func(m map[string]any) bool { return m["conversationId"] == sid && itemHTML(m, "Assistant", "指令跑完了") })
+	b.wait("工具跑完", func(m map[string]any) bool {
+		return m["conversationId"] == sid && itemHTML(m, "Assistant", "指令跑完了")
+	})
 
 	// 從瀏覽器開新對話（伺服器草稿 → 第一次送出時在電腦建立）
 	var acct string
@@ -308,7 +312,34 @@ func TestSyncEndToEnd(t *testing.T) {
 		t.Fatalf("replacedBy 不對：%v", closed)
 	}
 	b.cmd(map[string]any{"cmd": "open", "conversationId": newID})
-	b.wait("新對話的回覆", func(m map[string]any) bool { return m["conversationId"] == newID && itemHTML(m, "Assistant", "收到：新的對話") })
+	b.wait("新對話的回覆", func(m map[string]any) bool {
+		return m["conversationId"] == newID && itemHTML(m, "Assistant", "收到：新的對話")
+	})
+
+	// 對帳：伺服器手上每個對話的摘要都要等於這台算的（不然每次重連都會整份重送）
+	time.Sleep(1500 * time.Millisecond)
+	s.mu.Lock()
+	conn := s.conn
+	s.mu.Unlock()
+	var man syncproto.ManifestResponse
+	if err := conn.peer.Call(context.Background(), syncproto.MManifest, struct{}{}, &man); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	for cid, c := range h.convs {
+		if c.Meta.IsDraft {
+			continue
+		}
+		hb, cb := syncWireMeta(h, c)
+		refs := []syncproto.ItemRef{}
+		for _, it := range c.Items {
+			refs = append(refs, syncproto.ItemRef{ID: it.ID, Hash: syncproto.HashBytes(syncWireItem(it))})
+		}
+		if got := syncproto.ConvDigest(syncproto.MetaHash(hb, cb), refs); got != man.Conversations[cid] {
+			t.Errorf("對話 %s 的摘要和伺服器的不同", cid)
+		}
+	}
+	h.mu.Unlock()
 
 	// 撤銷之後電腦停止同步
 	if st, m := o.call("POST", "/api/v1/devices/"+dev+"/revoke", map[string]any{"reason": "retired"}); st != 200 {

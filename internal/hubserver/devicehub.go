@@ -54,6 +54,11 @@ func (c *deviceConn) enqueue(method string, data any) {
 	}
 }
 
+// closeAfterReply：交握失敗時先讓錯誤代碼送到電腦（它據此決定停止或重試），再關掉連線
+func (c *deviceConn) closeAfterReply(code websocket.StatusCode, reason string) {
+	time.AfterFunc(300*time.Millisecond, func() { c.peer.Close(code, reason) })
+}
+
 func bearer(r *http.Request) string {
 	h := r.Header.Get("Authorization")
 	if !strings.HasPrefix(h, "Bearer ") {
@@ -202,7 +207,7 @@ func (c *deviceConn) onHello(data json.RawMessage) (any, error) {
 	if c.served == "" || h.ObservedSpkiSHA256 != c.served {
 		// 電腦看到的是別張憑證：中間人
 		c.s.st.audit("device", "", "device.hello", c.id, "spki_mismatch", nil)
-		go c.peer.Close(4003, syncproto.CloseSpki)
+		c.closeAfterReply(4003, syncproto.CloseSpki)
 		return nil, syncproto.CodeError(syncproto.CloseSpki)
 	}
 	now := time.Now().UnixMilli()
@@ -225,13 +230,13 @@ func (c *deviceConn) onProve(data json.RawMessage) (any, error) {
 	}
 	if !syncproto.VerifySPKI(c.pubKey, syncproto.DeviceHelloPayload(c.id, c.nonceS, c.hello.NonceD, c.observed), p.DeviceSig) {
 		c.s.st.audit("device", "", "device.prove", c.id, "denied", nil)
-		go c.peer.Close(4003, "invalid")
+		c.closeAfterReply(4003, "invalid")
 		return nil, syncproto.CodeError("invalid")
 	}
 	// 撤銷的複查（Hello 之後才撤銷的也擋得到）
 	d, err := c.s.st.device(c.id)
 	if err != nil || d == nil || d.RevokedAt != 0 || d.Removed {
-		go c.peer.Close(4001, syncproto.CloseRevoked)
+		c.closeAfterReply(4001, syncproto.CloseRevoked)
 		return nil, syncproto.CodeError(syncproto.CloseRevoked)
 	}
 	resp := syncproto.ProveResponse{}
