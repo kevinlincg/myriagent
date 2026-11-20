@@ -24,7 +24,7 @@ type Config struct {
 	ACMEDirectory string `json:"acmeDirectory"` // 選用：ACME 目錄網址（測試用的 staging）
 	CertFile      string `json:"certFile"`      // files 模式
 	KeyFile       string `json:"keyFile"`
-	DrainSeconds  int    `json:"drainSeconds"`  // 部署時的排空最多多久（秒，預設 30）
+	DrainSeconds  int    `json:"drainSeconds"` // 部署時的排空最多多久（秒，預設 30）
 
 	Version string `json:"-"`
 	Build   string `json:"-"`

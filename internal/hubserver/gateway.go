@@ -17,13 +17,13 @@ type gateway struct {
 	s  *Server
 	mu sync.Mutex
 
-	devices  map[string]*devState
-	convs    map[string]*convState
-	browsers map[*browserConn]struct{}
-	drafts   map[string]*draft
-	pending  map[string]*pendingCmd
+	devices    map[string]*devState
+	convs      map[string]*convState
+	browsers   map[*browserConn]struct{}
+	drafts     map[string]*draft
+	pending    map[string]*pendingCmd
 	tombstones map[string]tombstone
-	prefs    map[string]json.RawMessage
+	prefs      map[string]json.RawMessage
 
 	listDirty, accountsDirty, devicesDirty bool
 	kick                                   chan struct{}

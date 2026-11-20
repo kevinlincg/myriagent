@@ -98,7 +98,7 @@ type ServerClock struct {
 
 // MaxRttMs：往返超過 30 秒的推算不可用；HelloClockMaxAge：推算 12 小時後不再用
 const (
-	MaxRttMs        = 30000
+	MaxRttMs         = 30000
 	HelloClockMaxAge = 12 * time.Hour
 )
 

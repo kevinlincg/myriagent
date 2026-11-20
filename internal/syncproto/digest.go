@@ -22,9 +22,9 @@ type DigestOption struct {
 
 // DigestQuestion 是問卷的一題
 type DigestQuestion struct {
-	ID, Header, Text         string
+	ID, Header, Text          string
 	Multi, AllowOther, Secret bool
-	Options                  []DigestOption
+	Options                   []DigestOption
 }
 
 // DigestInput 是算摘要用的卡片內容（RequestKey 只在擁有者電腦的記憶體裡：CLI 的請求 id）
