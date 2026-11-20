@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/kevinlincg/myriagent/internal/agent"
+	"github.com/kevinlincg/myriagent/internal/hubserver"
 	"github.com/kevinlincg/myriagent/internal/schedulecli"
 )
 
@@ -14,7 +15,7 @@ const usage = `用法：myriagent <子指令> [選項]
 
 子指令：
   agent      這台電腦的本體：執行 AI 代理 CLI、管理帳戶與對話，在本機提供介面（預設 http://127.0.0.1:47800）
-  hub        多台電腦同步與網頁版的伺服器（尚未完成）
+  hub        多台電腦同步與網頁版的伺服器（配對、對話同步、遠端操作；myriagent hub help）
   desk       遠端桌面的鎖定畫面支援（尚未完成）
   remote     在對話裡讓代理到其他電腦執行指令（尚未完成）
   schedule   在對話裡讓代理設定定時訊息（myriagent schedule --help）
@@ -31,6 +32,8 @@ func main() {
 		err = agent.Main(os.Args[2:])
 	case "schedule":
 		os.Exit(schedulecli.Main(os.Args[2:], os.Stdout, os.Stderr))
+	case "hub":
+		err = hubserver.Main(os.Args[2:], agent.Version, agent.Build)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return
