@@ -34,10 +34,17 @@ type convExt struct {
 	// 閒置的開始時間（最後一輪結束；0＝不明或執行中）
 	idleSince int64
 
+	// 這一輪結束後重開程序（換了主代理、輸出風格改回照設定）；這個程序啟動的時間（/goal 只看之後寫的）
+	restartAfterTurn bool
+	procStarted      int64
+	// 正在回溯、正在延伸（同時只做一次）
+	rewinding, forking bool
+
 	// /goal 進行中的條件（goal.go；空＝沒有）
 	goal string
-	// 正在產生標題（autotitle.go）
-	titling bool
+	// 正在產生標題、送出還沒回送的工作階段名稱（titles.go）
+	titling       bool
+	pendingTitles map[string]bool
 	// API 過載、排定了自動重試（lifecycle.go）
 	retryScheduled bool
 	retryAttempt   int
@@ -49,6 +56,8 @@ type convExt struct {
 type hubExt struct {
 	tokens *tokenTally
 	closed bool
+	// 各帳戶的 CLI 在 initialize 回報的自訂代理與輸出風格（customize.go）
+	claudeCaps map[string]*claudeCaps
 }
 
 // headerDecorators：組標頭時各功能加上的欄位（呼叫時持有 h.mu）

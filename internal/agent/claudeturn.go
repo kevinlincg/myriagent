@@ -30,6 +30,8 @@ type claudeTurn struct {
 	cliTurn bool
 	// 看到了停止的標記（[Request interrupted by user]）
 	interrupted bool
+	// 這個程序是分支出來的（回溯、延伸）：system/init 回報的 session id 是新的
+	forking bool
 }
 
 type claudeSteerUndo struct {
@@ -61,12 +63,17 @@ func (t *claudeTurn) remember(uuid string) {
 // begin：送出一則訊息、開始新的一輪
 func (t *claudeTurn) begin(uuid string) {
 	t.uuid, t.started, t.undo, t.cliTurn, t.interrupted = uuid, false, nil, false, false
+	if t.commands == nil {
+		t.commands = map[string]bool{}
+	}
 	t.toolsRunning = map[string]bool{}
 }
 
 // reset：換了程序（或程序沒了）
 func (t *claudeTurn) reset() {
+	forking := t.forking
 	*t = claudeTurn{}
+	t.forking = forking
 }
 
 // isResultForOtherTurn（ClaudeStreamRules.IsResultForOtherTurn）：只在能確定時才算——這一輪的訊息有 uuid、CLI 還沒開始處理它、

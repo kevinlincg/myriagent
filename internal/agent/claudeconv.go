@@ -17,20 +17,31 @@ import (
 
 // ensureSession 確保這個對話有活著的 claude 程序（呼叫時持有 h.mu）
 func (h *Hub) ensureSession(c *Conv) error {
+	_, err := h.ensureSessionWith(c, "")
+	return err
+}
+
+// ensureSessionWith：resumePrompt 不為空＝系統重開（app 重開後接續中斷的一輪）。回傳要附在下一則訊息前面的說明
+// （換過工作資料夾時告訴代理新的資料夾：CLI 沿用對話第一次請求時記下的系統提示，背景說明裡還是舊的工作資料夾）
+func (h *Hub) ensureSessionWith(c *Conv, resumePrompt string) (string, error) {
 	if c.sess != nil && c.sess.Alive() {
-		return nil
+		return "", nil
 	}
 	a := h.account(c.Meta.AccountID)
 	if a == nil {
-		return fmt.Errorf("這個對話的帳戶已經移除，請先換一個帳戶")
+		return "", fmt.Errorf("這個對話的帳戶已經移除，請先換一個帳戶")
 	}
 	cli := h.clis["Claude"]
 	if cli == nil || cli.path == "" {
-		return fmt.Errorf("這台電腦沒有安裝 Claude Code（claude）")
+		return "", fmt.Errorf("這台電腦沒有安裝 Claude Code（claude）")
 	}
 	wd := c.workDir(h)
-	if err := os.MkdirAll(wd, 0o755); err != nil {
-		return err
+	if c.Meta.CustomFolder {
+		if fi, err := os.Stat(wd); err != nil || !fi.IsDir() {
+			return "", fmt.Errorf("工作資料夾不存在：%s，請重新選擇", wd)
+		}
+	} else if err := os.MkdirAll(wd, 0o755); err != nil {
+		return "", err
 	}
 	if c.Meta.SessionID == "" {
 		c.Meta.SessionID = newUUID()
@@ -46,8 +57,27 @@ func (h *Hub) ensureSession(c *Conv) error {
 	opts := claude.Options{
 		Executable: cli.path, WorkDir: wd, SessionID: c.Meta.SessionID, Resume: c.Meta.SessionStarted,
 		Model: model, Effort: effort, PermissionMode: claudePermission(c.Meta.Permission), ConfigDir: a.ConfigDir,
-		AppendSystem: h.instructions(c),
-		Env:          []string{"MYRIAGENT_AGENT_CONVERSATION=" + c.Meta.ID},
+		AppendSystem: h.instructions(c), Agent: c.Meta.Agent, OutputStyle: c.Meta.OutputStyle, ResumePrompt: resumePrompt,
+		Env: []string{"MYRIAGENT_AGENT_CONVERSATION=" + c.Meta.ID},
+	}
+	prefix := ""
+	c.x.claude.forking = false
+	switch {
+	case c.Meta.SessionStarted && c.Meta.ForkSource != "":
+		// 延伸出來的對話第一次啟動：以原對話逐字稿的副本 --fork-session --session-id 這個對話的 sid 分支
+		opts.ResumeTranscript, opts.ForkSession = c.Meta.ForkSource, true
+		c.x.claude.forking = true
+	case c.Meta.SessionStarted:
+		// 換過工作資料夾：CLI 依建立 session 時的工作資料夾存逐字稿，改以逐字稿的完整路徑續接
+		if t := claude.FindTranscript(a.ConfigDir, c.Meta.SessionID, wd); t != "" && t != claude.TranscriptPath(a.ConfigDir, c.Meta.SessionID, wd) {
+			opts.ResumeTranscript = t
+			prefix = "（系統說明：使用者已把工作資料夾改為 " + wd + "，之後讀寫檔案、執行指令都以這個資料夾為準；先前說明中的工作資料夾已不適用。）\n\n"
+		}
+	}
+	if c.Meta.SessionStarted && c.Meta.ResumeAt != "" {
+		// 回溯：從分支點 --fork-session 出新的 session（新的 session id 由 system/init 回報）
+		opts.ResumeAt = c.Meta.ResumeAt
+		c.x.claude.forking = true
 	}
 	convID := c.Meta.ID
 	var sess *claude.Session
@@ -55,11 +85,17 @@ func (h *Hub) ensureSession(c *Conv) error {
 		func(msg map[string]any) { h.onClaudeMessage(convID, sess, msg) },
 		func(err error, stderr string) { h.onClaudeExit(convID, sess, err, stderr) })
 	if err != nil {
-		return err
+		return "", err
 	}
 	c.sess = sess
 	c.Meta.SessionStarted = true
 	c.needSave = true
+	c.x.lastActivity = nowMs()
+	c.x.procStarted = nowMs()
+	// 工作階段名稱跟著對話標題（claude.ai／Claude App 上的 Remote Control 工作階段）
+	if !c.Meta.IsDraft {
+		h.renameSession(c)
+	}
 	// initialize：拿 / 指令、模型清單與帳戶資訊（不擋住送出：CLI 會依序處理）
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -81,10 +117,11 @@ func (h *Hub) ensureSession(c *Conv) error {
 			}
 			h.pushAccounts()
 			h.broadcast(map[string]any{"type": "settings", "settings": h.settingsView()})
+			h.applyClaudeCaps(a.ID, resp)
 		}
 		h.kick()
 	}()
-	return nil
+	return prefix, nil
 }
 
 // instructions：附加給代理的說明（設定頁的 instructions；{cwd} 代換成工作資料夾）
@@ -101,9 +138,18 @@ func init() { registerProvider("Claude", claudeProvider{}) }
 func (claudeProvider) Steer() bool { return true }
 
 func (claudeProvider) Send(h *Hub, c *Conv, text string, images [][2]string) error {
-	if err := h.ensureSession(c); err != nil {
+	recap := ""
+	if !c.Meta.SessionStarted && c.Meta.HistoryRecap != "" {
+		recap = c.Meta.HistoryRecap
+	}
+	prefix, err := h.ensureSessionWith(c, "")
+	if err != nil {
 		return err
 	}
+	if recap != "" {
+		c.Meta.HistoryRecap = ""
+	}
+	text = recap + prefix + text
 	uuid := c.x.sendUUID
 	if uuid == "" {
 		uuid = newUUID()
@@ -260,6 +306,20 @@ func registerClaudeObserver(f func(h *Hub, c *Conv, msg map[string]any)) {
 func (h *Hub) onClaudeSystem(c *Conv, msg map[string]any) {
 	switch str(msg, "subtype") {
 	case "init":
+		// 分支出來的程序（回溯、延伸）：記下新的 session id（之後照常以它續接），分支點與逐字稿的副本用過就清掉
+		if c.x.claude.forking {
+			if sid := str(msg, "session_id"); sid != "" {
+				c.Meta.SessionID = sid
+			}
+			c.Meta.ResumeAt = ""
+			if c.Meta.ForkSource != "" {
+				src := c.Meta.ForkSource
+				c.Meta.ForkSource = ""
+				go os.Remove(src)
+			}
+			c.x.claude.forking = false
+			c.needSave = true
+		}
 		if mode := fromClaudePermission(str(msg, "permissionMode")); mode != "" && mode != c.Meta.Permission {
 			c.Meta.Permission = mode
 			c.changed()

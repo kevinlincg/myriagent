@@ -30,3 +30,34 @@ func TestEnvDropsInheritedConfigDir(t *testing.T) {
 		t.Fatal("隔離帳戶的設定資料夾沒有帶給 CLI")
 	}
 }
+
+func TestArgsRewindForkAgentStyle(t *testing.T) {
+	a := strings.Join(Args(Options{SessionID: "s1", Resume: true, ResumeAt: "a-9"}), " ")
+	if !strings.Contains(a, "--resume s1 --resume-session-at a-9 --fork-session") || strings.Contains(a, "--session-id") {
+		t.Errorf("回溯的參數：%s", a)
+	}
+	f := strings.Join(Args(Options{SessionID: "new", Resume: true, ResumeTranscript: "/x/old.jsonl", ForkSession: true}), " ")
+	if !strings.Contains(f, "--resume /x/old.jsonl") || !strings.Contains(f, "--fork-session --session-id new") {
+		t.Errorf("延伸的參數：%s", f)
+	}
+	g := strings.Join(Args(Options{SessionID: "s", Agent: "reviewer", OutputStyle: "Explanatory"}), " ")
+	if !strings.Contains(g, "--agent reviewer") || !strings.Contains(g, `"outputStyle":"Explanatory"`) || !strings.Contains(g, "--forward-subagent-text") {
+		t.Errorf("主代理與輸出風格：%s", g)
+	}
+}
+
+func TestFindRewindPoint(t *testing.T) {
+	entries := []map[string]any{
+		{"uuid": "u1", "type": "user"},
+		{"uuid": "a1", "type": "assistant", "parentUuid": "u1"},
+		{"uuid": "t1", "type": "user", "parentUuid": "a1"},
+		{"uuid": "u2", "type": "user", "parentUuid": "t1"},
+		{"uuid": "c1", "type": "system", "subtype": "compact_boundary"},
+		{"uuid": "u3", "type": "user", "parentUuid": "c1"},
+	}
+	for uuid, want := range map[string]RewindPoint{"u1": {Kind: "first"}, "u2": {Kind: "at", AssistantUUID: "a1"}, "u3": {Kind: "notFound"}, "zz": {Kind: "notFound"}} {
+		if got := FindRewindPoint(entries, uuid); got != want {
+			t.Errorf("%s：%+v，要 %+v", uuid, got, want)
+		}
+	}
+}

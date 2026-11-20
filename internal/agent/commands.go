@@ -97,11 +97,7 @@ func (h *Hub) handle(v *View, msg map[string]any) {
 		}
 	case "rename":
 		if c != nil {
-			t := strings.TrimSpace(str(msg, "title"))
-			if t != "" {
-				c.Meta.Title = truncateRunes(t, 80)
-				c.changed()
-			}
+			h.renameConversation(c, str(msg, "title"))
 		}
 	case "delete":
 		if c != nil {

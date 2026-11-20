@@ -4,7 +4,10 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +48,96 @@ type fakeClaudeState struct {
 	args    string
 	// 這個程序的 modelUsage 累計（result 帶）
 	usage map[string]int64
+	// 逐字稿（照 CLI 的位置：<設定資料夾>/projects/<工作資料夾>/<session id>.jsonl）與最後一筆的 uuid
+	sessionID, transcript, last string
+}
+
+var reNonAlnum = regexp.MustCompile(`[^a-zA-Z0-9]`)
+
+func argAfter(args []string, flag string) string {
+	for i, a := range args {
+		if a == flag && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+// openTranscript：決定這個程序的 session 與逐字稿；--resume-session-at／--fork-session 分支時複製到新的 session
+func (st *fakeClaudeState) openTranscript() {
+	args := os.Args[1:]
+	cfg := os.Getenv("CLAUDE_CONFIG_DIR")
+	if cfg == "" {
+		home, _ := os.UserHomeDir()
+		cfg = filepath.Join(home, ".claude")
+	}
+	wd, _ := os.Getwd()
+	dir := filepath.Join(cfg, "projects", reNonAlnum.ReplaceAllString(wd, "-"))
+	_ = os.MkdirAll(dir, 0o755)
+	resume := argAfter(args, "--resume")
+	sid := argAfter(args, "--session-id")
+	var src string
+	switch {
+	case strings.HasSuffix(resume, ".jsonl"):
+		src = resume
+	case resume != "":
+		src = filepath.Join(dir, resume+".jsonl")
+		if sid == "" {
+			sid = resume
+		}
+	}
+	at := argAfter(args, "--resume-session-at")
+	if at != "" && argAfter(args, "--session-id") == "" {
+		sid = fmt.Sprintf("fork-%d", time.Now().UnixNano())
+	}
+	st.sessionID = sid
+	st.transcript = filepath.Join(dir, sid+".jsonl")
+	if src != "" && src != st.transcript {
+		// 分支：複製來源到分支點為止
+		b, _ := os.ReadFile(src)
+		var keep []string
+		for _, line := range strings.Split(string(b), "\n") {
+			if line == "" {
+				continue
+			}
+			keep = append(keep, line)
+			var m map[string]any
+			_ = json.Unmarshal([]byte(line), &m)
+			if u, _ := m["uuid"].(string); u != "" {
+				st.last = u
+			}
+			if at != "" && m["uuid"] == at {
+				break
+			}
+		}
+		_ = os.WriteFile(st.transcript, []byte(strings.Join(keep, "\n")+"\n"), 0o600)
+	} else if b, err := os.ReadFile(st.transcript); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			var m map[string]any
+			if json.Unmarshal([]byte(line), &m) == nil {
+				if u, _ := m["uuid"].(string); u != "" {
+					st.last = u
+				}
+			}
+		}
+	}
+}
+
+func (st *fakeClaudeState) record(v map[string]any) {
+	if u, _ := v["uuid"].(string); u != "" {
+		if st.last != "" {
+			v["parentUuid"] = st.last
+		} else {
+			v["parentUuid"] = nil
+		}
+		st.last = u
+	}
+	b, _ := json.Marshal(v)
+	f, err := os.OpenFile(st.transcript, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err == nil {
+		f.Write(append(b, '\n'))
+		f.Close()
+	}
 }
 
 // fakeClaude：照 claude -p 的 stream-json 回應（2.1.329 實測的形狀：command_lifecycle、回送的使用者訊息、result 的 user_message_uuid）。
@@ -59,6 +152,18 @@ type fakeClaudeState struct {
 //   - 含「失敗」：這一輪以錯誤結束
 //   - 其他：串流一段文字回覆（有圖片時說幾張）
 func fakeClaude() {
+	if strings.Contains(strings.Join(os.Args[1:], " "), "--output-format json") {
+		// claude -p --output-format json（自動重新命名）：節錄從 stdin 讀，回一個標題
+		b, _ := io.ReadAll(os.Stdin)
+		title := "「修正登入頁的錯誤」。"
+		if strings.Contains(string(b), "標題壞掉") {
+			fmt.Println(`{"type":"result","is_error":true,"result":"模型掛了"}`)
+			os.Exit(1)
+		}
+		out, _ := json.Marshal(map[string]any{"type": "result", "is_error": false, "result": title})
+		fmt.Println(string(out))
+		return
+	}
 	st := &fakeClaudeState{out: bufio.NewWriter(os.Stdout), in: make(chan map[string]any, 100), waiting: map[string]string{}, args: strings.Join(os.Args[1:], " "), usage: map[string]int64{}}
 	go func() {
 		in := bufio.NewScanner(os.Stdin)
@@ -71,7 +176,8 @@ func fakeClaude() {
 		}
 		close(st.in)
 	}()
-	emit(st.out, map[string]any{"type": "system", "subtype": "init", "session_id": "s", "permissionMode": "default", "args": st.args})
+	st.openTranscript()
+	emit(st.out, map[string]any{"type": "system", "subtype": "init", "session_id": st.sessionID, "permissionMode": "default", "args": st.args})
 	for msg := range st.in {
 		st.handle(msg)
 	}
@@ -124,6 +230,17 @@ func (st *fakeClaudeState) control(msg map[string]any) bool {
 		emit(st.out, map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []any{}})
 	case "cancel_async_message":
 		st.ok(id, map[string]any{"cancelled": true})
+	case "rewind_files":
+		wd, _ := os.Getwd()
+		if dry, _ := req["dry_run"].(bool); !dry {
+			_ = os.WriteFile(filepath.Join(wd, "a.txt"), []byte("還原了"), 0o644)
+		}
+		st.ok(id, map[string]any{"canRewind": true, "filesChanged": []any{filepath.Join(wd, "a.txt")}, "insertions": 1, "deletions": 2})
+	case "generate_session_title":
+		st.ok(id, map[string]any{})
+	case "rename_session":
+		st.ok(id, map[string]any{})
+		emit(st.out, map[string]any{"type": "system", "subtype": "session_title_changed", "title": req["title"]})
 	default:
 		st.ok(id, map[string]any{})
 	}
@@ -154,8 +271,17 @@ func (st *fakeClaudeState) begin(msg map[string]any) string {
 	if uuid != "" {
 		emit(st.out, map[string]any{"type": "command_lifecycle", "state": "started", "command_uuid": uuid})
 	}
-	emit(st.out, map[string]any{"type": "system", "subtype": "init", "session_id": "s"})
+	emit(st.out, map[string]any{"type": "system", "subtype": "init", "session_id": st.sessionID})
 	emit(st.out, map[string]any{"type": "user", "uuid": uuid, "isReplay": true, "message": msg["message"]})
+	if uuid != "" {
+		text, _ := userText(msg)
+		st.record(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"role": "user", "content": text}})
+		if strings.HasPrefix(text, "/goal clear") {
+			st.record(map[string]any{"type": "attachment", "timestamp": time.Now().UTC().Format(time.RFC3339Nano), "attachment": map[string]any{"type": "goal_status", "met": false, "condition": ""}})
+		} else if g, ok := strings.CutPrefix(text, "/goal "); ok {
+			st.record(map[string]any{"type": "attachment", "timestamp": time.Now().UTC().Format(time.RFC3339Nano), "attachment": map[string]any{"type": "goal_status", "met": false, "condition": g}})
+		}
+	}
 	return uuid
 }
 
@@ -166,6 +292,7 @@ func (st *fakeClaudeState) queued(msg map[string]any) {
 }
 
 func (st *fakeClaudeState) result(uuid string, ok bool, text string) {
+	st.record(map[string]any{"type": "assistant", "uuid": fmt.Sprintf("a-%d", time.Now().UnixNano()), "message": map[string]any{"role": "assistant"}})
 	st.usage["in"] += 100
 	st.usage["out"] += 20
 	r := map[string]any{"type": "result", "subtype": "success", "is_error": false, "user_message_uuid": uuid,
@@ -299,6 +426,13 @@ func (st *fakeClaudeState) userTurn(msg map[string]any) {
 		st.result(uuid, true, "")
 	case strings.Contains(text, "失敗"):
 		st.result(uuid, false, "出錯了")
+	case text == "參數":
+		streamText(st.out, mid, "參數："+st.args)
+		st.result(uuid, true, "")
+	case strings.Contains(text, "手機改名"):
+		emit(st.out, map[string]any{"type": "system", "subtype": "session_title_changed", "title": "從手機改的名字"})
+		streamText(st.out, mid, "好")
+		st.result(uuid, true, "")
 	default:
 		st.reply(mid, text, images)
 		st.result(uuid, true, "")

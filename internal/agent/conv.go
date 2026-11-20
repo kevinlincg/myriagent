@@ -37,6 +37,8 @@ type ConvMeta struct {
 	ResumeAt string `json:"resumeAt,omitempty"`
 	// 延伸出來的對話：原對話逐字稿的副本（第一次啟動以 --resume 它＋--fork-session 分支）
 	ForkSource string `json:"forkSource,omitempty"`
+	// 第一則訊息前面要附的前文節錄（延伸出來、CLI 對話還沒建立的；送出後清掉）
+	HistoryRecap string `json:"historyRecap,omitempty"`
 	// 臨時對話（quickChat）：不列在清單，關掉面板就刪
 	Ephemeral bool `json:"ephemeral,omitempty"`
 	IsDraft   bool `json:"-"`

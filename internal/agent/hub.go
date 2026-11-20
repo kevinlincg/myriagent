@@ -181,7 +181,8 @@ func (h *Hub) conversationList() []ConversationSummary {
 	now := time.Now()
 	list := []ConversationSummary{}
 	for _, c := range h.convs {
-		if c.Meta.IsDraft {
+		// 草稿與臨時對話不列
+		if c.Meta.IsDraft || c.Meta.Ephemeral {
 			continue
 		}
 		list = append(list, ConversationSummary{
