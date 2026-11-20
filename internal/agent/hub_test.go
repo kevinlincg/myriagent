@@ -47,10 +47,9 @@ func newTestHub(t *testing.T) (*Hub, *testView) {
 	return h, tv
 }
 
-// startConvLoops：測試的中樞只啟動對話用到的背景工作（token 計數、維護、app 重開後接續、臨時對話的清理），
+// startConvLoops：測試的中樞只啟動對話用到的背景工作（維護、app 重開後接續、臨時對話的清理），
 // 不啟動掃描程式、排程這些會碰這台電腦的
 func startConvLoops(h *Hub) {
-	go h.tokensLoop()
 	go h.maintenanceLoop()
 	go h.resumeInterruptedTurns()
 	go h.cleanupEphemeral()

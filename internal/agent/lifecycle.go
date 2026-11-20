@@ -17,7 +17,8 @@ import (
 //   - CLI 續接不到（No conversation found）：改開新的工作階段，下一則訊息附前文節錄
 //   - API 過載（529）：CLI 自己重試幾次還是過載才以錯誤結束；這時等 60 秒隱藏送出接續訊息，連續最多 3 次
 //   - 額度用完：提示重置時間；開了「額度重置後自動接著做」（autoResumeAfterQuota）就等重置後（最多 12 小時）隱藏送出接續訊息。
-//     TODO（第 4 工作）：額度用完時自動換到還有額度的帳戶（autoSwitchAccount、AccountSwitchRules）
+//     額度用完時以 accountQuotaExhausted（accountmgr.go）立即重查用量。
+//     TODO（第 4 工作還沒有換帳戶的介面）：額度用完時自動換到還有額度的帳戶接手（autoSwitchAccount、C# AccountSwitchRules／AgentHub.AccountSwitch.cs）
 
 const (
 	idleProcessTimeout = 15 * time.Minute
@@ -208,6 +209,7 @@ func init() {
 				}
 				c.errorItem(text)
 				c.x.quotaExhausted = true
+				h.accountQuotaExhausted(c.Meta.AccountID) // 立即重查用量，側欄的圓環跟著更新
 			}
 		case "result":
 			if isOverloadedAPIError(msg) {

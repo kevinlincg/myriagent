@@ -365,9 +365,6 @@ func TestBackgroundCompletionStartsCliTurn(t *testing.T) {
 }
 
 func TestContextUsageAndTokens(t *testing.T) {
-	// 先換時鐘再開中樞（背景的 goroutine 會讀它）；中樞在 Cleanup 裡先關掉才換回來
-	tokenClock = func() time.Time { return time.Date(2026, 11, 20, 10, 0, 0, 0, time.Local) }
-	t.Cleanup(func() { tokenClock = time.Now })
 	h, tv := newTestHub(t)
 	id := tv.newDraft()
 	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "你好"})
@@ -397,7 +394,7 @@ func TestContextUsageAndTokens(t *testing.T) {
 		}
 		return false
 	})
-	if m["tokens"].(map[string]any)["day"] != "2026-11-20" {
+	if m["tokens"].(map[string]any)["day"] != dayKey(time.Now()) {
 		t.Fatalf("日期：%v", m["tokens"])
 	}
 	h.mu.Lock()
@@ -410,7 +407,7 @@ func TestContextUsageAndTokens(t *testing.T) {
 	// 第二輪：modelUsage 的累計多出 100／20，串流記了 1003／7 → 不補（寧可少算，不重複記）；結束時寫檔
 	h.shutdown()
 	b, err := os.ReadFile(filepath.Join(h.root, "usage-tokens.json"))
-	if err != nil || !strings.Contains(string(b), "2026-11-20") {
+	if err != nil || !strings.Contains(string(b), dayKey(time.Now())) {
 		t.Fatalf("usage-tokens.json：%v %s", err, b)
 	}
 }

@@ -135,9 +135,16 @@ func TestInterruptedTurnResumesAfterRestart(t *testing.T) {
 	if !notice {
 		t.Fatal("沒有接續的提示")
 	}
-	if _, err := os.Stat(filepath.Join(root, "conversations", id, "running.json")); !os.IsNotExist(err) {
-		t.Fatal("這一輪結束後 running.json 要刪掉")
+	// 這一輪結束（result 在回覆之後才到）時 running.json 刪掉
+	h2.mu.Unlock()
+	defer h2.mu.Lock()
+	marker := filepath.Join(root, "conversations", id, "running.json")
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(marker); os.IsNotExist(err) {
+			return
+		}
 	}
+	t.Fatal("這一輪結束後 running.json 要刪掉")
 }
 
 func TestInterruptedTurnTooOldNotResumed(t *testing.T) {

@@ -40,6 +40,10 @@ type Options struct {
 	ForkSession bool
 	Agent       string // 自訂主代理（--agent）；空＝預設
 	OutputStyle string // 輸出風格（--settings 的 outputStyle）；空＝照帳戶設定
+	// SafeMode：精簡模式（--safe-mode：不載入外掛、hooks、MCP、CLAUDE.md、自訂代理；以 --setting-sources 排除使用者層設定）
+	SafeMode bool
+	// AutoMemoryDir：共用設定的自動記憶資料夾（--settings 的 autoMemoryDirectory）；McpConfig：共用設定的 MCP 設定檔（--mcp-config）
+	AutoMemoryDir, McpConfig string
 	// ResumePrompt 不為空＝系統重開（app 重開後接續中斷的一輪）：CLI 以 --resume 啟動時自己接續中途結束的一輪
 	ResumePrompt string
 }
@@ -86,7 +90,8 @@ func Args(o Options) []string {
 	if o.Model != "" {
 		args = append(args, "--model", o.Model)
 	}
-	if o.Agent != "" {
+	// 自訂主代理（精簡模式不載入自訂代理，不帶）
+	if o.Agent != "" && !o.SafeMode {
 		args = append(args, "--agent", o.Agent)
 	}
 	// --settings 只帶一個（強度的環境變數與輸出風格併在同一份 JSON）
@@ -96,12 +101,21 @@ func Args(o Options) []string {
 		args = append(args, "--effort", o.Effort)
 		settings["env"] = map[string]string{"CLAUDE_CODE_EFFORT_LEVEL": o.Effort}
 	}
+	if o.AutoMemoryDir != "" && !o.SafeMode {
+		settings["autoMemoryDirectory"] = o.AutoMemoryDir
+	}
 	if o.OutputStyle != "" {
 		settings["outputStyle"] = o.OutputStyle
 	}
 	if len(settings) > 0 {
 		b, _ := json.Marshal(settings)
 		args = append(args, "--settings", string(b))
+	}
+	if o.SafeMode {
+		// 精簡模式：使用者 settings.json 的權限放行規則仍會生效，另以 --setting-sources 排除使用者層設定（實測訂閱登入不受影響）
+		args = append(args, "--safe-mode", "--setting-sources", "project,local")
+	} else if o.McpConfig != "" {
+		args = append(args, "--mcp-config", o.McpConfig)
 	}
 	if len(DisallowedTools) > 0 {
 		args = append(args, "--disallowedTools", joinComma(DisallowedTools))

@@ -164,8 +164,8 @@ func copyForkItems(src []*Item, fromAtt, toAtt string) []*Item {
 	return out
 }
 
-// copyTree 整份複製資料夾（個別檔案複製不了就略過）
-func copyTree(from, to string) {
+// copyForkTree 整份複製資料夾（個別檔案複製不了就略過）
+func copyForkTree(from, to string) {
 	_ = filepath.Walk(from, func(p string, fi os.FileInfo, err error) error {
 		if err != nil || fi.Mode()&os.ModeSymlink != 0 {
 			return nil
@@ -236,7 +236,7 @@ func init() {
 		c.x.forking = true
 		srcID := c.Meta.ID
 		go func() {
-			copyTree(fromAtt, toAtt)
+			copyForkTree(fromAtt, toAtt)
 			snapshot := ""
 			if transcript != "" {
 				snapshot = snapshotTranscript(transcript, filepath.Join(h.convDir(forkID), forkSourceFolder, filepath.Base(transcript)))

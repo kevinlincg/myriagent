@@ -60,6 +60,12 @@ func (h *Hub) ensureSessionWith(c *Conv, resumePrompt string) (string, error) {
 		AppendSystem: h.instructions(c), Agent: c.Meta.Agent, OutputStyle: c.Meta.OutputStyle, ResumePrompt: resumePrompt,
 		Env: h.agentEnv(c),
 	}
+	// 帳戶的啟動準備（共用設定的記憶資料夾、MCP 設定檔；launchprep.go）與精簡模式
+	shared := h.prepareAccountLaunch(a, wd)
+	opts.SafeMode = a.SafeMode && supportsSafeMode(a.Provider)
+	if !opts.SafeMode {
+		opts.AutoMemoryDir, opts.McpConfig = shared.ClaudeMemoryDir, shared.ClaudeMcpConfig
+	}
 	prefix := ""
 	c.x.claude.forking = false
 	switch {
@@ -301,6 +307,11 @@ func (h *Hub) onClaudeMessage(convID string, sessp **claude.Session, msg map[str
 		h.onClaudeResult(c, msg)
 	case "control_request":
 		h.onClaudeControlRequest(c, msg)
+	case "rate_limit_event":
+		// 對話中的額度回報即時合併進帳戶的用量（accountmgr.go）
+		if info, ok := msg["rate_limit_info"].(map[string]any); ok {
+			h.accountRateLimit(c.Meta.AccountID, info)
+		}
 	}
 	h.kick()
 }
@@ -606,6 +617,7 @@ func (h *Hub) onClaudeResult(c *Conv, msg map[string]any) {
 		return
 	}
 	h.claudeResultHooks(c, msg, outcome)
+	h.accountTurnCompleted(c.Meta.AccountID) // 10 秒後查一次用量
 	h.finishTurn(c, outcome)
 }
 

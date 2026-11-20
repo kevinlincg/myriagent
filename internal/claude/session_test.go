@@ -61,3 +61,14 @@ func TestFindRewindPoint(t *testing.T) {
 		}
 	}
 }
+
+func TestArgsSafeModeAndSharedLaunch(t *testing.T) {
+	a := strings.Join(Args(Options{SessionID: "s", AutoMemoryDir: "/m", McpConfig: "/x/mcp.json", Agent: "reviewer"}), " ")
+	if !strings.Contains(a, `"autoMemoryDirectory":"/m"`) || !strings.Contains(a, "--mcp-config /x/mcp.json") || !strings.Contains(a, "--agent reviewer") {
+		t.Errorf("共用設定的記憶資料夾與 MCP：%s", a)
+	}
+	b := strings.Join(Args(Options{SessionID: "s", SafeMode: true, AutoMemoryDir: "/m", McpConfig: "/x/mcp.json", Agent: "reviewer"}), " ")
+	if !strings.Contains(b, "--safe-mode --setting-sources project,local") || strings.Contains(b, "--mcp-config") || strings.Contains(b, "autoMemoryDirectory") || strings.Contains(b, "--agent") {
+		t.Errorf("精簡模式不帶自訂代理、記憶資料夾與 MCP：%s", b)
+	}
+}

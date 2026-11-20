@@ -428,6 +428,7 @@ func (st *fakeClaudeState) userTurn(msg map[string]any) {
 			emit(st.out, map[string]any{"type": "system", "subtype": "task_notification", "task_id": "bg1", "tool_use_id": "tu-bg", "status": "completed"})
 			emit(st.out, map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []any{}})
 			emit(st.out, map[string]any{"type": "system", "subtype": "init", "session_id": "s"})
+			time.Sleep(300 * time.Millisecond) // CLI 自己那一輪要一點時間（畫面看得到執行中）
 			streamText(st.out, st.mid(), "背景的測試跑完了")
 			st.result("", true, "")
 		}

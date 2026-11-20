@@ -196,7 +196,11 @@ func (h *Hub) recordMessageUsage(c *Conv, id string, usage map[string]any) {
 		inc[i] = max(0, after[i]-before[i])
 		u.counted[i] += inc[i]
 	}
-	h.addTokens(c, inc)
+	model := u.models[id]
+	if model == "" {
+		model = u.model
+	}
+	h.addTokens(c, model, inc)
 }
 
 // closeTurnUsage：一輪的 result：視窗取 modelUsage 裡目前模型那一列；modelUsage（這個程序的累計）比上一則 result 多、
@@ -226,7 +230,7 @@ func (h *Hub) closeTurnUsage(c *Conv, msg map[string]any) {
 				}
 				extra[i] = max(0, inc-u.counted[i])
 			}
-			h.addTokens(c, extra)
+			h.addTokens(c, u.model, extra)
 		}
 		u.lastModel = totals
 	}
