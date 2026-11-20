@@ -252,15 +252,6 @@ func init() {
 	registerCommand("backgroundTasks", func(h *Hub, v *View, c *Conv, msg map[string]any) { h.moveToBackground(v, c, str(msg, "toolUseId")) })
 }
 
-func contains(xs []string, x string) bool {
-	for _, y := range xs {
-		if y == x {
-			return true
-		}
-	}
-	return false
-}
-
 // setIDs 換成新的存活清單；新出現的記下開始時間
 func (b *backgroundState) setIDs(ids []string) {
 	now := nowMs()

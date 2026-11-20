@@ -399,11 +399,12 @@ func TestContextUsageAndTokens(t *testing.T) {
 	if m["tokens"].(map[string]any)["day"] != "2026-11-20" {
 		t.Fatalf("日期：%v", m["tokens"])
 	}
-	for _, v := range m["tokens"].(map[string]any)["accounts"].(map[string]any) {
-		today := v.(map[string]any)["today"].(map[string]any)
-		if today["input"] != float64(1003) || today["cached"] != float64(1000) {
-			t.Fatalf("今天的計數：%v", today)
-		}
+	h.mu.Lock()
+	acct := h.convs[id].Meta.AccountID
+	h.mu.Unlock()
+	today := m["tokens"].(map[string]any)["accounts"].(map[string]any)[acct].(map[string]any)["today"].(map[string]any)
+	if today["input"] != float64(1003) || today["cached"] != float64(1000) {
+		t.Fatalf("今天的計數：%v", today)
 	}
 	// 第二輪：modelUsage 的累計多出 100／20，串流記了 1003／7 → 不補（寧可少算，不重複記）；結束時寫檔
 	h.shutdown()

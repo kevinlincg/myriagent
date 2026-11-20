@@ -63,8 +63,8 @@ func forkNotice(sourceTitle string, native, running bool) string {
 	return s
 }
 
-// historyRecap（AgentHubRules.BuildHistoryRecap）：最後一次 /clear 之後的使用者訊息與代理回覆，從新到舊收到上限
-func historyRecap(items []*Item, maxChars int, intro string) string {
+// forkHistoryRecap（AgentHubRules.BuildHistoryRecap）：最後一次 /clear 之後的使用者訊息與代理回覆，從新到舊收到上限
+func forkHistoryRecap(items []*Item, maxChars int, intro string) string {
 	var lines []string
 	total := 0
 	for i := len(items) - 1; i >= 0; i-- {
@@ -259,7 +259,7 @@ func init() {
 			if native {
 				f.Meta.SessionID, f.Meta.SessionStarted, f.Meta.ForkSource, f.Meta.ResumeAt = newUUID(), true, snapshot, meta.ResumeAt
 			} else {
-				f.Meta.HistoryRecap = historyRecap(items, forkMaxRecapChars, forkRecapIntro)
+				f.Meta.HistoryRecap = forkHistoryRecap(items, forkMaxRecapChars, forkRecapIntro)
 			}
 			for _, it := range items {
 				f.Meta.Seq++
