@@ -113,7 +113,7 @@ func (h *Hub) removeView(v *View) {
 	// 只開在這個 view 的草稿跟著丟掉
 	for id := range v.open {
 		if c := h.convs[id]; c != nil && c.Meta.IsDraft && !h.openElsewhere(id, v) {
-			delete(h.convs, id)
+			h.discardDraft(c)
 		}
 	}
 }
