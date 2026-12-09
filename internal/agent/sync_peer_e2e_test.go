@@ -21,6 +21,7 @@ type peerRig struct {
 	sA, sB         *syncer
 	devA, devB     string
 	convB, serverB string // B 的本機對話 id、它在伺服器上的 id
+	serverA        string // A 自己的對話在伺服器上的 id（要有，自己的對話才會被伺服器認得而走到自己對象的檢查）
 }
 
 func peerSetup(t *testing.T) *peerRig {
@@ -55,29 +56,22 @@ func peerSetup(t *testing.T) *peerRig {
 	r.tvB.send(map[string]any{"cmd": "send", "conversationId": r.convB, "text": "你好"})
 	r.tvB.wait("B 本機回覆", func(m map[string]any) bool { return itemHTML(m, "Assistant", "收到：你好") })
 	r.serverB = syncproto.ServerConversationID(r.devB, r.convB)
-	// 等伺服器有這個對話
+	convA := r.tvA.newDraft()
+	r.tvA.send(map[string]any{"cmd": "send", "conversationId": convA, "text": "你好"})
+	r.tvA.wait("A 本機回覆", func(m map[string]any) bool { return itemHTML(m, "Assistant", "收到：你好") })
+	r.serverA = syncproto.ServerConversationID(r.devA, convA)
+	// 等伺服器有這兩個對話
 	deadline := time.Now().Add(15 * time.Second)
-	for {
-		ok := false
-		b.mu.Lock()
-		for _, m := range b.msgs {
-			if m["type"] == "conversations" || m["type"] == "init" {
-				ok = true
-			}
-		}
-		b.mu.Unlock()
-		if ok && peerHubHasConv(t, b, r.serverB) {
-			break
-		}
+	for !(peerHubHasConv(b, r.serverB) && peerHubHasConv(b, r.serverA)) {
 		if time.Now().After(deadline) {
-			t.Fatal("伺服器沒有 B 的對話")
+			t.Fatal("伺服器沒有兩台的對話")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	return r
 }
 
-func peerHubHasConv(t *testing.T, b *browser, sid string) bool {
+func peerHubHasConv(b *browser, sid string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, m := range b.msgs {
@@ -173,8 +167,7 @@ func TestPeerEndToEnd(t *testing.T) {
 	}
 
 	// 4. 自己的對話（A 自己的對話在伺服器上的 id）：伺服器拒絕 invalid
-	idA := r.tvA.newDraft()
-	own := syncproto.ServerConversationID(r.devA, idA)
+	own := r.serverA
 	if res, _ := r.peer(map[string]any{"cmd": "rename", "conversationId": own, "title": "自己"}); res["state"] != "rejected" || res["code"] != "invalid" {
 		t.Fatalf("自己的對話應該 invalid：%v", res)
 	}
