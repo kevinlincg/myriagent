@@ -314,7 +314,7 @@ func (c *Conv) lastPrompt() *Prompt {
 }
 
 func (c *Conv) composer() Composer {
-	comp := Composer{Attachments: []Attachment{}, Queue: append([]QueuedMessage{}, c.queue...), Steered: c.composerSteered()}
+	comp := Composer{Attachments: []Attachment{}, Queue: queueWire(c.queue), Steered: c.composerSteered()}
 	c.fillComposerAttachments(&comp)
 	return comp
 }

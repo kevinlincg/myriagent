@@ -43,6 +43,11 @@ func (h *Hub) startTurn(c *Conv, text string) { h.startTurnWith(c, text, nil) }
 // startTurnWith：帶附件的 startTurn。畫面上的使用者項目只放原本的字與附件卡；
 // 給代理的文字另外附上附件說明（種類、檔名、本機路徑），圖片另外當圖片區塊送
 func (h *Hub) startTurnWith(c *Conv, text string, atts []*attachment) {
+	h.startTurnShown(c, text, text, atts)
+}
+
+// startTurnShown：同 startTurnWith；shown＝畫面上使用者那則顯示的文字（語音訊息：「語音訊息（0:12）」），給代理的是 text
+func (h *Hub) startTurnShown(c *Conv, text, shown string, atts []*attachment) {
 	p := h.provider(c)
 	if p == nil {
 		c.errorItem(fmt.Sprintf("這一版還不支援 %s 的對話", c.Meta.Provider))
@@ -50,8 +55,8 @@ func (h *Hub) startTurnWith(c *Conv, text string, atts []*attachment) {
 		return
 	}
 	user := c.addItem("User")
-	user.Text = text
-	user.HTML = renderUserText(text)
+	user.Text = shown
+	user.HTML = renderUserText(shown)
 	if len(atts) > 0 {
 		user.Attachments = attachmentsOf(atts)
 		user.atts = atts
@@ -97,7 +102,7 @@ func (h *Hub) endTurn(c *Conv) {
 		next := c.queue[0]
 		c.queue = c.queue[1:]
 		c.dirtyComp = true
-		h.startTurnWith(c, next.Text, next.atts)
+		h.startTurnShown(c, next.Text, next.shown(), next.atts)
 	}
 }
 
