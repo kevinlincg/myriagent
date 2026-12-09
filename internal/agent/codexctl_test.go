@@ -583,3 +583,70 @@ func (tv *testView) newCodexDraftOn(pane string) string {
 	m := tv.wait("草稿 "+pane, func(m map[string]any) bool { return m["type"] == "conversation" && m["paneId"] == pane })
 	return m["conversationId"].(string)
 }
+
+// /review、/compact 不接受附件：送出時整輪失敗並說明，不送 review/start、thread/compact/start（C# 同）
+func TestCodexSpecialTurnsRejectAttachments(t *testing.T) {
+	h, tv, log := newCodexTestHub(t)
+	fakeCtl.goal = nil
+	id := tv.newCodexDraft()
+	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "你好"})
+	tv.waitIdle(id)
+	for i, text := range []string{"/review", "/review commit abcdef1", "/compact"} {
+		src := writeTestPNG(t, t.TempDir(), "圖.png")
+		tv.send(map[string]any{"cmd": "addPathAttachment", "conversationId": id, "path": src})
+		opsWait(t, "附件匯入完", func() bool {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			c := h.convs[id]
+			return c.hasPendingAttachments() && c.att.importing == 0
+		})
+		tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": text})
+		want := i + 1
+		opsWait(t, "拒絕附件："+text, func() bool {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			n := 0
+			for _, it := range h.convs[id].Items {
+				if it.Kind == "Error" && strings.Contains(it.HTML, "審查與壓縮不接受附件，請先移除附件再執行") {
+					n++
+				}
+			}
+			return n == want && !h.convs[id].running
+		})
+	}
+	if lastCall(t, log, "review/start") != nil || lastCall(t, log, "thread/compact/start") != nil {
+		t.Fatal("帶附件的 /review、/compact 不能送到 CLI")
+	}
+	// 一般訊息帶附件照常送；不帶附件的 /review 照常
+	src := writeTestPNG(t, t.TempDir(), "圖2.png")
+	tv.send(map[string]any{"cmd": "addPathAttachment", "conversationId": id, "path": src})
+	opsWait(t, "附件匯入完", func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		c := h.convs[id]
+		return c.hasPendingAttachments() && c.att.importing == 0
+	})
+	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "看這張"})
+	assistantTextEventually(t, h, id, "收到：看這張")
+	tv.waitIdle(id)
+	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "/review"})
+	tv.waitIdle(id)
+	if lastCall(t, log, "review/start") == nil {
+		t.Fatal("沒帶附件的 /review 照常")
+	}
+}
+
+func TestCodexAttachmentRejectionRules(t *testing.T) {
+	codex := &Conv{Meta: ConvMeta{Provider: "Codex"}}
+	claude := &Conv{Meta: ConvMeta{Provider: "Claude"}}
+	atts := []*attachment{{ID: "a"}}
+	if codexAttachmentRejection(codex, "/review", atts) == nil || codexAttachmentRejection(codex, " /compact ", atts) == nil {
+		t.Fatal("要拒絕")
+	}
+	if codexAttachmentRejection(codex, "/review", nil) != nil || codexAttachmentRejection(codex, "看這個", atts) != nil || codexAttachmentRejection(claude, "/review", atts) != nil {
+		t.Fatal("不該拒絕")
+	}
+	if err := codexAttachmentRejection(codex, "/review commit zz", atts); err == nil || !strings.Contains(err.Error(), "commit 雜湊") {
+		t.Fatalf("不合格的指令照原本的錯誤：%v", err)
+	}
+}

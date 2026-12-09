@@ -69,6 +69,13 @@ func (h *Hub) startTurnShown(c *Conv, text, shown string, atts []*attachment) {
 	for _, f := range turnStartHooks {
 		f(h, c)
 	}
+	if err := codexAttachmentRejection(c, text, atts); err != nil { // /review、/compact 不收附件（codexattach.go）
+		c.running = false
+		c.status = ""
+		c.errorItem("沒辦法開始這一輪：" + err.Error())
+		h.kick()
+		return
+	}
 	sendText, images := text, [][2]string(nil)
 	if len(atts) > 0 {
 		sendText = strings.TrimLeft(text+attBuildNote(atts, true), "\n")
