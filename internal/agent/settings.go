@@ -40,8 +40,8 @@ var settingDefaults = map[string]any{
 	"claudeFallbackModel":         nil,
 	"claudeIdleTokenRefresh":      false,
 	"claudeIdleResumeWarning":     true,
-	"autoResumeAfterQuota":        false,
-	"autoSwitchAccount":           false,
+	"autoResumeAfterQuota":        true, // 跟 C# AppSettings 一樣預設開
+	"autoSwitchAccount":           true,
 	"autoSwitchCrossProvider":     false,
 	"shareCrossCliCustomizations": false,
 	"instructions":                "",
