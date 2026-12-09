@@ -404,13 +404,15 @@ func TestACPStopKillsStuckAgentAndResumes(t *testing.T) {
 				hd, _ := m["header"].(map[string]any)
 				return m["type"] == "header" && hd["running"] == false
 			})
+			// 標頭可能在程序結束前就已送出（Antigravity 的工作區掃描也會重送標頭）：等程序真的結束
+			waitFor(t, "卡住的程序已結束", func() bool {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				return !h.alive(h.convs[id])
+			})
 			h.mu.Lock()
-			alive := h.alive(h.convs[id])
 			sid := h.convs[id].Meta.SessionID
 			h.mu.Unlock()
-			if alive {
-				t.Fatal("卡住的程序應該已經結束")
-			}
 			// 下一則訊息重開程序、以 session/resume 續接同一個對話
 			tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "還在嗎"})
 			tv.wait("續接", hasItem("Assistant", "收到：還在嗎（續接）"))
