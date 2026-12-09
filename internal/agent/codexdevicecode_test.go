@@ -110,10 +110,6 @@ func TestDeviceCodeProgressRedactAndFields(t *testing.T) {
 	if len(names) != 3 || names[0] != "a" || len([]rune(names[2])) != 64 {
 		t.Fatalf("%v", names)
 	}
-	if isAllowedClaudeLoginURL("https://claude.ai/oauth/authorize?x=1") != true || isAllowedClaudeLoginURL("https://claude.ai.evil.com/") || isAllowedClaudeLoginURL("http://claude.ai/") ||
-		isAllowedClaudeLoginURL("https://auth.openai.com/") || !isAllowedClaudeLoginURL("https://claude.com/x") {
-		t.Fatal("Claude 登入網址白名單")
-	}
 }
 
 func deviceSpec(login bool, fail string, start map[string]any) fakeSpec {

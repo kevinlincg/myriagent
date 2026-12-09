@@ -16,7 +16,7 @@ import (
 // （主機一定在白名單），顯示在 accountLogin 訊息的 message 與 deviceCode，不開瀏覽器（使用者可能在手機核准），等 account/login/completed。
 // 不支援、回應不合格、失敗都不退回一般登入；取消或逾時送 account/login/cancel。
 // 驗證碼與 loginId 不進記錄檔、錯誤訊息與同步 payload（錯誤文字先遮掉兩者才記）。
-// 〔還沒移植〕Grok 的裝置碼登入、瀏覽器發起的遠端登入（accountLoginDevice／accountLoginCode）：見 remotelogin.go。
+// 〔還沒移植〕Grok 的裝置碼登入；瀏覽器發起的遠端登入（accountLoginDevice／accountLoginCode）要等同步的指令型錄（syncproto）與目錄連結橋接。
 
 // codexDeviceCode：app-server 給的裝置碼（已驗證）。expiresAt 是毫秒
 type codexDeviceCode struct {
@@ -48,9 +48,6 @@ var deviceCodeMaxLifetime = 15 * time.Minute
 // verificationHosts：驗證網址的主機白名單（C# RemoteLoginUrlRules.VerificationHosts；電腦送出前與伺服器轉給瀏覽器前用同一份）
 var verificationHosts = map[string]bool{"auth.openai.com": true, "accounts.x.ai": true}
 
-// claudeLoginHosts：Claude 遠端登入網址的主機白名單（RemoteLoginUrlRules.ClaudeLoginHosts）
-var claudeLoginHosts = map[string]bool{"claude.com": true, "claude.ai": true}
-
 // isAllowedHTTPSUrl：絕對網址、https、沒有帳號密碼、預設埠、主機（不分大小寫）在白名單
 func isAllowedHTTPSUrl(raw string, hosts map[string]bool) bool {
 	u, err := url.Parse(raw)
@@ -76,9 +73,6 @@ func isAllowedVerificationURL(raw string) bool {
 	}
 	return isAllowedHTTPSUrl(raw, verificationHosts)
 }
-
-// isAllowedClaudeLoginURL：Claude 的登入網址只收 https 的 claude.com／claude.ai
-func isAllowedClaudeLoginURL(raw string) bool { return isAllowedHTTPSUrl(raw, claudeLoginHosts) }
 
 // isValidUserCode：驗證碼：4～32 字，只有 A-Z、0-9、'-'
 func isValidUserCode(code string) bool {
