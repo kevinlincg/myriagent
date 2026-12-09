@@ -49,6 +49,7 @@ type Conv struct {
 	status    string
 	startedAt int64
 	queue     []QueuedMessage
+	att       *attState // 輸入區的附件（attachcmds.go）
 	unread    bool
 
 	// 串流中：訊息 id → 依序還沒收尾的文字／思考項目；工具 id → 工具卡
@@ -305,7 +306,9 @@ func (c *Conv) lastPrompt() *Prompt {
 }
 
 func (c *Conv) composer() Composer {
-	return Composer{Attachments: []Attachment{}, Queue: append([]QueuedMessage{}, c.queue...)}
+	comp := Composer{Attachments: []Attachment{}, Queue: append([]QueuedMessage{}, c.queue...)}
+	c.fillComposerAttachments(&comp)
+	return comp
 }
 
 const pageSize = 80
