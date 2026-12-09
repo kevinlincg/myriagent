@@ -80,7 +80,7 @@ func TestVoiceMessageSendsTranscript(t *testing.T) {
 	})
 	it := tv.wait("使用者那則", func(m map[string]any) bool {
 		x := itemOf(m)
-		return x != nil && x["kind"] == "User" && strings.Contains(x["html"].(string), "語音訊息（0:12）")
+		return x != nil && x["kind"] == "User" && x["html"] == renderUserText("語音訊息（0:12）")
 	})
 	atts, _ := itemOf(it)["attachments"].([]any)
 	if len(atts) != 1 {
