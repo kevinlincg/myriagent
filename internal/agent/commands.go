@@ -273,13 +273,13 @@ func (h *Hub) newConversation(v *View, accountID string, paneID any) {
 
 func (h *Hub) send(v *View, c *Conv, text string) {
 	text = strings.TrimRight(text, " \t\r\n")
-	if strings.TrimSpace(text) == "" {
+	if strings.TrimSpace(text) == "" && !c.hasPendingAttachments() {
 		// 空送：佇列暫停時從第一則接著送
 		if !c.running && len(c.queue) > 0 {
 			next := c.queue[0]
 			c.queue = c.queue[1:]
 			c.dirtyComp = true
-			h.startTurn(c, next.Text)
+			h.startTurnWith(c, next.Text, next.atts)
 		}
 		return
 	}
@@ -296,21 +296,22 @@ func (h *Hub) send(v *View, c *Conv, text string) {
 			h.saveSettings()
 		}
 	}
+	atts := c.takePendingAttachments() // 輸入區的附件跟著這一則走（attachcmds.go）
 	if c.running {
-		if h.trySteer(c, text) { // 執行中直接插進這一輪（steer.go）
+		if len(atts) == 0 && h.trySteer(c, text) { // 執行中直接插進這一輪（steer.go）；帶附件的不插
 			return
 		}
-		c.queue = append(c.queue, QueuedMessage{ID: newID("q"), Text: text})
+		c.queue = append(c.queue, QueuedMessage{ID: newID("q"), Text: text, atts: atts})
 		c.dirtyComp = true
 		return
 	}
-	h.startTurn(c, text)
+	h.startTurnWith(c, text, atts)
 }
 
 func titleFrom(text string) string {
 	line := strings.TrimSpace(strings.SplitN(strings.TrimSpace(text), "\n", 2)[0])
 	if line == "" {
-		return "新對話"
+		return "新對話" // 只有附件、沒有字
 	}
 	return truncateRunes(line, 40)
 }

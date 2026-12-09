@@ -265,6 +265,8 @@ type Item struct {
 type QueuedMessage struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
+	// 排隊時一起取走的附件（輸入區那一份已經清空）；輪到這則時才送出（attachcmds.go）
+	atts []*attachment
 }
 
 type Composer struct {

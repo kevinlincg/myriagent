@@ -127,6 +127,9 @@ func (c *Conv) fillComposerAttachments(comp *Composer) {
 	}
 }
 
+// hasPendingAttachments：輸入區有沒有待送的附件
+func (c *Conv) hasPendingAttachments() bool { return c.att != nil && len(c.att.pending) > 0 }
+
 // takePendingAttachments：送出時取走輸入區的附件（清空並通知網頁）。呼叫時持有 h.mu
 func (c *Conv) takePendingAttachments() []*attachment {
 	if c.att == nil || len(c.att.pending) == 0 {
