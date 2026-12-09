@@ -359,11 +359,7 @@ func adminHealth(dir, url, expect string, out io.Writer) error {
 	}
 	host := strings.TrimPrefix(cfg.PublicOrigin, "https://")
 	if url == "" {
-		_, port, _ := net.SplitHostPort(cfg.Listen)
-		if port == "" {
-			port = "443"
-		}
-		url = "https://127.0.0.1:" + port + "/healthz"
+		url = "https://" + healthProbeAddr(cfg.Listen) + "/healthz"
 	}
 	sni, _, err := net.SplitHostPort(host)
 	if err != nil {
@@ -391,4 +387,17 @@ func adminHealth(dir, url, expect string, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "健康：版本 %s（build %s）%s\n", h.Version, h.Build, map[bool]string{true: "，排空中", false: ""}[h.Draining])
 	return nil
+}
+
+// healthProbeAddr：健康檢查要連的位址。聽全部介面（:443、0.0.0.0、::）就連本機；
+// 只聽某個位址（例如放在 nginx 後面時的 docker 橋接位址）就連那個位址，連 127.0.0.1 會被拒絕。
+func healthProbeAddr(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil || port == "" {
+		port = "443"
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
 }

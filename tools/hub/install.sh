@@ -213,7 +213,10 @@ write_wrapper() {
   write_file "$WRAPPER" 0755 <<EOF
 #!/bin/sh
 # 主控台：以服務帳號執行（收件匣的檔案要是服務帳號的）
-exec sudo -u $SVC_USER "$CURRENT/myriagent" hub admin --data "$DATA_DIR" "\$@"
+# hub admin 要子指令在前、選項在後，所以 --data 接在子指令後面
+if [ \$# -eq 0 ]; then exec sudo -u $SVC_USER "$CURRENT/myriagent" hub admin; fi
+cmd="\$1"; shift
+exec sudo -u $SVC_USER "$CURRENT/myriagent" hub admin "\$cmd" --data "$DATA_DIR" "\$@"
 EOF
 }
 
