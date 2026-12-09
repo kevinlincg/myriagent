@@ -3,6 +3,7 @@ package agent
 import (
 	"fmt"
 	"github.com/kevinlincg/myriagent/internal/render"
+	"strings"
 	"time"
 )
 
@@ -37,7 +38,11 @@ func registerProvider(name string, p Provider) { providers[name] = p }
 func (h *Hub) provider(c *Conv) Provider { return providers[c.Meta.Provider] }
 
 // startTurn 送出一則訊息、開始一輪（呼叫時持有 h.mu）
-func (h *Hub) startTurn(c *Conv, text string) {
+func (h *Hub) startTurn(c *Conv, text string) { h.startTurnWith(c, text, nil) }
+
+// startTurnWith：帶附件的 startTurn。畫面上的使用者項目只放原本的字與附件卡；
+// 給代理的文字另外附上附件說明（種類、檔名、本機路徑），圖片另外當圖片區塊送
+func (h *Hub) startTurnWith(c *Conv, text string, atts []*attachment) {
 	p := h.provider(c)
 	if p == nil {
 		c.errorItem(fmt.Sprintf("這一版還不支援 %s 的對話", c.Meta.Provider))
@@ -47,6 +52,9 @@ func (h *Hub) startTurn(c *Conv, text string) {
 	user := c.addItem("User")
 	user.Text = text
 	user.HTML = renderUserText(text)
+	if len(atts) > 0 {
+		user.Attachments = attachmentsOf(atts)
+	}
 	c.running, c.stopping = true, false
 	c.startedAt = nowMs()
 	c.status = "思考中…"
@@ -55,7 +63,12 @@ func (h *Hub) startTurn(c *Conv, text string) {
 	for _, f := range turnStartHooks {
 		f(h, c)
 	}
-	if err := p.Send(h, c, h.withForkRecap(c, text), nil); err != nil {
+	sendText, images := text, [][2]string(nil)
+	if len(atts) > 0 {
+		sendText = strings.TrimLeft(text+attBuildNote(atts, true), "\n")
+		images = attModelImages(atts)
+	}
+	if err := p.Send(h, c, h.withForkRecap(c, sendText), images); err != nil {
 		c.running = false
 		c.status = ""
 		c.errorItem("沒辦法開始這一輪：" + err.Error())
@@ -83,7 +96,7 @@ func (h *Hub) endTurn(c *Conv) {
 		next := c.queue[0]
 		c.queue = c.queue[1:]
 		c.dirtyComp = true
-		h.startTurn(c, next.Text)
+		h.startTurnWith(c, next.Text, next.atts)
 	}
 }
 

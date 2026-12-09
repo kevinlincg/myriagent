@@ -112,6 +112,9 @@ func fakeClaude() {
 			turn++
 			mid := fmt.Sprintf("m%d", turn)
 			switch {
+			case strings.Contains(text, "使用者附加了以下檔案"): // 附件說明裡有「工具」，別當成要跑工具
+				streamText(out, mid, "收到："+text)
+				emit(out, map[string]any{"type": "result", "subtype": "success", "is_error": false, "usage": map[string]any{"input_tokens": 10, "output_tokens": 5}})
 			case strings.Contains(text, "工具"):
 				emit(out, map[string]any{"type": "assistant", "message": map[string]any{"id": mid, "content": []any{map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": map[string]any{"command": "echo hello"}}}}})
 				waiting["cr1"] = "tool"
