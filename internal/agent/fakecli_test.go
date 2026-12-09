@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -28,7 +29,11 @@ func TestMain(m *testing.M) {
 // fakeCLIs：其他代理的假 CLI（各自的測試檔在 init 裡登記）
 var fakeCLIs = map[string]func(){}
 
+var emitMu sync.Mutex // 假程序有背景 goroutine 也會寫（codexfake 的背景指令結束）
+
 func emit(w *bufio.Writer, v any) {
+	emitMu.Lock()
+	defer emitMu.Unlock()
 	b, _ := json.Marshal(v)
 	w.Write(b)
 	w.WriteByte('\n')

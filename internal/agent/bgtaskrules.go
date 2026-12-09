@@ -277,3 +277,12 @@ func bgView(count int, tools []bgTool, starts []int64, since int64) map[string]a
 	}
 	return map[string]any{"count": count, "startedAt": outer, "tasks": tasks}
 }
+
+// bgCompletedTitle：一輪正常結束的通知標題：背景工作還在跑就不是「已完成」（代理回一句「等測試跑完」就結束這一輪）。
+// 照樣通知：背景跑的可能是一直不會結束的開發伺服器，代理的回覆使用者要看得到
+func bgCompletedTitle(backgroundWork bool) string {
+	if backgroundWork {
+		return "代理已回覆，背景工作還在執行"
+	}
+	return "代理已回覆"
+}

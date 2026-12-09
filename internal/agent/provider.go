@@ -85,7 +85,7 @@ func (h *Hub) endTurn(c *Conv) {
 	if !h.viewing(c.Meta.ID) {
 		c.unread = true
 		if len(c.queue) == 0 {
-			h.notify(c, "代理已回覆")
+			h.notify(c, bgCompletedTitle(h.bgWorkCount(c) > 0))
 		}
 	}
 	c.changed()
