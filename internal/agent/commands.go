@@ -155,7 +155,7 @@ func (h *Hub) handle(v *View, msg map[string]any) {
 		h.setConversationDefault(str(msg, "provider"), str(msg, "key"), msg["value"])
 	case "clientError":
 		log.Printf("網頁錯誤：%v", msg["message"])
-	case "promptHistory", "listExternalConversations":
+	case "listExternalConversations":
 		// 還沒移植的功能：不回應（網頁照舊顯示，不會卡住）
 	default:
 		if f := commandHandlers[cmd]; f != nil {
@@ -293,10 +293,15 @@ func (h *Hub) send(v *View, c *Conv, text string) {
 		c.Meta.IsDraft = false
 		c.Meta.Title = titleFrom(text)
 		c.Meta.CreatedAt = nowMs()
-		h.settings.LastAccount = c.Meta.AccountID
-		h.saveSettings()
+		if !c.Meta.Ephemeral { // 臨時對話不改一般新對話預設的帳戶
+			h.settings.LastAccount = c.Meta.AccountID
+			h.saveSettings()
+		}
 	}
 	if c.running {
+		if h.trySteer(c, text) { // 執行中直接插進這一輪（steer.go）
+			return
+		}
 		c.queue = append(c.queue, QueuedMessage{ID: newID("q"), Text: text})
 		c.dirtyComp = true
 		return

@@ -55,7 +55,7 @@ func (h *Hub) startTurn(c *Conv, text string) {
 	for _, f := range turnStartHooks {
 		f(h, c)
 	}
-	if err := p.Send(h, c, text, nil); err != nil {
+	if err := p.Send(h, c, h.withForkRecap(c, text), nil); err != nil {
 		c.running = false
 		c.status = ""
 		c.errorItem("沒辦法開始這一輪：" + err.Error())

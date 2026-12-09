@@ -165,6 +165,14 @@ type Header struct {
 	Restart          any       `json:"restart"`
 	ClaudeTerms      any       `json:"claudeTerms"`
 	LastPrompt       *Prompt   `json:"lastPrompt"`
+	// 對話操作（convops.go）：Claude 的 /goal、主代理與輸出風格、安全機制換過的模型、等額度重置
+	Goal         any `json:"goal,omitempty"`
+	Agent        any `json:"agent,omitempty"`
+	Agents       any `json:"agents,omitempty"`
+	OutputStyle  any `json:"outputStyle,omitempty"`
+	OutputStyles any `json:"outputStyles,omitempty"`
+	ModelSwitch  any `json:"modelSwitch,omitempty"`
+	QuotaWait    any `json:"quotaWait,omitempty"`
 }
 
 type Prompt struct {
@@ -245,6 +253,9 @@ type Item struct {
 	Plan               []PlanStep          `json:"plan,omitempty"`
 	Attachments        []Attachment        `json:"attachments,omitempty"`
 
+	// Claude：送出時給 CLI 的訊息 uuid（回溯、取消插入要用；convops.go）
+	CliUuid string `json:"cliUuid,omitempty"`
+
 	// 以下只在宿主（不送給網頁）
 	Text      string `json:"text,omitempty"`
 	ToolUseID string `json:"toolUseId,omitempty"`
@@ -262,4 +273,5 @@ type Composer struct {
 	BusyText    *string         `json:"busyText"`
 	Queue       []QueuedMessage `json:"queue"`
 	Steering    *string         `json:"steering"`
+	Steered     any             `json:"steered,omitempty"` // 最近插進這一輪、還可以取消的那則（steer.go）
 }

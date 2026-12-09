@@ -49,6 +49,7 @@ func (h *Hub) ensureSession(c *Conv) error {
 		AppendSystem: h.instructions(c),
 		Env:          append(h.agentEnv(c), claudeStartupFailureVar),
 	}
+	h.claudeSessionOptions(c, a, &opts) // 回溯分支點、主代理、輸出風格、延伸（convops.go）
 	convID := c.Meta.ID
 	var sess *claude.Session
 	sess, err := claude.Start(opts,
@@ -73,6 +74,7 @@ func (h *Hub) ensureSession(c *Conv) error {
 		defer h.mu.Unlock()
 		if a := h.account(c.Meta.AccountID); a != nil {
 			a.applyInitialize(resp)
+			h.claudeInitialized(a, resp) // 主代理與輸出風格清單（claudecustom.go）
 			for _, other := range h.convs {
 				if other.Meta.AccountID == a.ID {
 					other.dirtyHeader = true
@@ -103,7 +105,9 @@ func (claudeProvider) Send(h *Hub, c *Conv, text string, images [][2]string) err
 	if err := h.ensureSession(c); err != nil {
 		return err
 	}
-	return c.sess.SendUser(text, newUUID(), images)
+	uuid := newUUID()
+	h.beginClaudeTurn(c, uuid) // 記下這則訊息的 uuid（回溯、取消插入、判斷 result 屬於哪一輪；convops.go）
+	return c.sess.SendUser(text, uuid, images)
 }
 
 func (claudeProvider) Stop(h *Hub, c *Conv) {
@@ -117,6 +121,7 @@ func (claudeProvider) Alive(c *Conv) bool { return c.sess != nil && c.sess.Alive
 func (claudeProvider) Close(c *Conv) {
 	if s := c.sess; s != nil {
 		c.sess = nil
+		c.claudeProcessGone()
 		go s.Close(2 * time.Second)
 	}
 }
@@ -127,6 +132,7 @@ func (claudeProvider) RefreshAccount(h *Hub, a *Account) { refreshClaudeAccount(
 func (claudeProvider) SetOption(h *Hub, c *Conv, key, value string) bool {
 	switch key {
 	case "model":
+		c.modelSwitch = nil // 自己選了模型：不再算安全機制換過去的
 		m := any(value)
 		if value == "default" {
 			m = nil
@@ -148,6 +154,7 @@ func (h *Hub) onClaudeExit(convID string, sess *claude.Session, err error, stder
 		return
 	}
 	c.sess = nil
+	c.claudeProcessGone()
 	if c.running {
 		c.running = false
 		msg := "Claude 程序意外結束"
@@ -197,6 +204,10 @@ func (h *Hub) onClaudeMessage(convID string, sess *claude.Session, msg map[strin
 	if c == nil || c.sess != sess {
 		return
 	}
+	itemsBefore := len(c.Items)
+	if h.observeClaude(c, msg) {
+		return
+	}
 	switch str(msg, "type") {
 	case "system":
 		h.onClaudeSystem(c, msg)
@@ -216,6 +227,7 @@ func (h *Hub) onClaudeMessage(convID string, sess *claude.Session, msg map[strin
 			h.accountRateLimit(c.Meta.AccountID, info)
 		}
 	}
+	h.afterClaude(c, msg, itemsBefore)
 	h.kick()
 }
 

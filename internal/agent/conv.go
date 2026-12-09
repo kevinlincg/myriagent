@@ -35,6 +35,7 @@ type ConvMeta struct {
 	CodexMode        string       `json:"codexMode,omitempty"`
 	CodexSkills      []CodexSkill `json:"codexSkills,omitempty"`
 	IsDraft          bool         `json:"-"`
+	convOpsMeta                   // 回溯、主代理、臨時對話、延伸、等額度…（convops.go）
 }
 
 // Conv 是一個對話：存檔的部分（Meta、Items）與執行中的狀態
@@ -42,15 +43,16 @@ type Conv struct {
 	Meta  ConvMeta
 	Items []*Item
 
-	sess      *claude.Session // Claude 的程序（claudeconv.go）
-	proc      any             // 其他代理種類的程序狀態（各家自己的型別）
-	running   bool
-	stopping  bool
-	status    string
-	startedAt int64
-	queue     []QueuedMessage
-	att       *attState // 輸入區的附件（attachcmds.go）
-	unread    bool
+	sess         *claude.Session // Claude 的程序（claudeconv.go）
+	proc         any             // 其他代理種類的程序狀態（各家自己的型別）
+	running      bool
+	stopping     bool
+	status       string
+	startedAt    int64
+	queue        []QueuedMessage
+	att          *attState // 輸入區的附件（attachcmds.go）
+	unread       bool
+	convOpsState // 對話操作的執行中狀態（convops.go）
 
 	// 串流中：訊息 id → 依序還沒收尾的文字／思考項目；工具 id → 工具卡
 	streamText map[string][]*Item
@@ -102,6 +104,10 @@ func (h *Hub) loadConversations() {
 		var meta ConvMeta
 		b, err := os.ReadFile(filepath.Join(dir, "meta.json"))
 		if err != nil || json.Unmarshal(b, &meta) != nil || meta.ID == "" {
+			continue
+		}
+		if meta.Ephemeral {
+			h.cleanupEphemeral(meta) // 上次沒刪掉的臨時對話（當掉、直接結束）：不載入、整個刪掉
 			continue
 		}
 		c := &Conv{Meta: meta}
@@ -276,6 +282,7 @@ func (h *Hub) header(c *Conv) Header {
 	hd.ClaudeTerms = h.headerClaudeTerms(c)
 	hd.Background, hd.CanBackground = h.headerBackground(c), h.canMoveToBackground(c) // bgtasks.go
 	h.codexHeader(c, &hd)                                                             // codexctl.go
+	h.fillConvOps(c, &hd)
 	return hd
 }
 
@@ -306,7 +313,7 @@ func (c *Conv) lastPrompt() *Prompt {
 }
 
 func (c *Conv) composer() Composer {
-	comp := Composer{Attachments: []Attachment{}, Queue: append([]QueuedMessage{}, c.queue...)}
+	comp := Composer{Attachments: []Attachment{}, Queue: append([]QueuedMessage{}, c.queue...), Steered: c.composerSteered()}
 	c.fillComposerAttachments(&comp)
 	return comp
 }
