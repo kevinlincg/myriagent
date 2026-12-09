@@ -24,6 +24,7 @@ func fakeClaudeBG() {
 		emit(out, map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": tasks})
 	}
 	bgTask := map[string]any{"task_id": "bg1", "tool_use_id": "tb1", "task_type": "local_bash"}
+	notionAuthed, statusCalls := false, 0
 	for in.Scan() {
 		var msg map[string]any
 		if json.Unmarshal(in.Bytes(), &msg) != nil {
@@ -41,6 +42,31 @@ func fakeClaudeBG() {
 				}
 			case "background_tasks":
 				resp = map[string]any{"backgrounded": true}
+			case "mcp_status":
+				// MCP 儀表板：notion 要授權（授權後連上）、slow 第一次問是 pending（要再問一次）
+				statusCalls++
+				notion := "needs-auth"
+				if notionAuthed {
+					notion = "connected"
+				}
+				slow := "connected"
+				if statusCalls == 1 {
+					slow = "pending"
+				}
+				resp = map[string]any{"mcpServers": []any{
+					map[string]any{"name": "github", "status": "connected", "scope": "user", "config": map[string]any{"type": "http"}, "tools": []any{1, 2, 3}},
+					map[string]any{"name": "notion", "status": notion, "source": "claudeai"},
+					map[string]any{"name": "slow", "status": slow, "scope": "dynamic", "source": "plugin"},
+					map[string]any{"name": "broken", "status": "failed", "scope": "user", "error": "Connection closed\n  at x"},
+				}}
+			case "mcp_authenticate":
+				notionAuthed = true
+				resp = map[string]any{"authUrl": "https://example.com/auth?x=1", "requiresUserAction": true}
+			case "mcp_reconnect":
+				if req["serverName"] == "broken" {
+					emit(out, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": id, "error": "Connection closed"}})
+					continue
+				}
 			}
 			if req["subtype"] == "stop_task" && req["task_id"] == "nope" {
 				emit(out, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": id, "error": "no such task"}})
