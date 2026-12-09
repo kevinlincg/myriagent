@@ -236,7 +236,7 @@ health_gate() {
 # ---- 子指令 ----
 
 cmd_install() {
-  local bin="" domain="" email="" tls="" listen="" redirect=""
+  local bin="" domain="" email="" tls="" listen="" redirect="" cert="" key="" origin=""
   while (($#)); do
     case "$1" in
       --binary) bin="$2"; shift 2 ;;
@@ -245,6 +245,9 @@ cmd_install() {
       --tls) tls="$2"; shift 2 ;;
       --listen) listen="$2"; shift 2 ;;
       --http-redirect) redirect="$2"; shift 2 ;;
+      --cert) cert="$2"; shift 2 ;;
+      --key) key="$2"; shift 2 ;;
+      --public-origin) origin="$2"; shift 2 ;;
       --dry-run) DRY_RUN=1; shift ;;
       *) die "不認得的選項 $1" ;;
     esac
@@ -263,6 +266,9 @@ cmd_install() {
   [[ -n "$tls" ]] && init+=(--tls "$tls")
   [[ -n "$listen" ]] && init+=(--listen "$listen")
   [[ -n "$redirect" ]] && init+=(--http-redirect "$redirect")
+  [[ -n "$cert" ]] && init+=(--cert "$cert")
+  [[ -n "$key" ]] && init+=(--key "$key")
+  [[ -n "$origin" ]] && init+=(--public-origin "$origin")
   as_svc "$CURRENT/myriagent" "${init[@]}"
   write_service
   write_wrapper
@@ -422,6 +428,7 @@ usage() {
   cat <<'EOF'
 用法：sudo tools/hub/install.sh <子指令> [選項]
   install   --binary PATH --domain hub.example.com [--email 信箱] [--tls acme|self|files] [--listen :443] [--http-redirect :80]
+            [--cert PEM --key PEM]（--tls files：自備憑證）[--public-origin https://網域:埠]（非 443 埠）
   update    --binary PATH [--keep 5] [--skip-drain] [--build 組建]
   rollback
   uninstall [--purge]
