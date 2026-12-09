@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -13,9 +12,6 @@ const (
 	promptHistoryLimit    = 50      // 最多幾則
 	promptHistoryMaxChars = 100_000 // 更長的（貼上整份記錄檔之類）不列
 )
-
-// 畫面上的語音訊息文字（「語音訊息」或「語音訊息（0:12）」）：帶回輸入框沒有意義
-var voiceDisplayText = regexp.MustCompile(`^語音訊息(（\d+(:\d{2}){1,2}）)?$`)
 
 func init() {
 	registerCommand("promptHistory", func(h *Hub, v *View, c *Conv, msg map[string]any) {
@@ -40,7 +36,7 @@ func recentPrompts(items []*Item, limit int) []*Item {
 		if it.Kind != "User" || strings.TrimSpace(it.Text) == "" || utf8.RuneCountInString(it.Text) > promptHistoryMaxChars {
 			continue
 		}
-		if len(it.Attachments) > 0 && voiceDisplayText.MatchString(it.Text) {
+		if len(it.Attachments) > 0 && voiceIsDisplayText(it.Text) {
 			continue
 		}
 		if !seen[it.Text] {
