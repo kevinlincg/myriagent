@@ -52,6 +52,9 @@ func New(cfg *Config) (*Server, error) {
 	if st.kvGet("instanceId") == "" {
 		_ = st.kvSet("instanceId", randomNonce()[:22])
 	}
+	if nets, err := parseTrustedProxies(cfg.TrustedProxies); err == nil {
+		trustedProxyNets.Store(&nets)
+	}
 	s := &Server{cfg: cfg, st: st, id: id, tracker: newSpkiTracker(), guard: newBackoff(), pairLimit: newIPLimiter(30), started: time.Now()}
 	if err := s.ensureOwner(); err != nil {
 		_ = st.close()

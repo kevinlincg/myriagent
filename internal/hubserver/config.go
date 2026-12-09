@@ -25,6 +25,9 @@ type Config struct {
 	CertFile      string `json:"certFile"`      // files 模式
 	KeyFile       string `json:"keyFile"`
 	DrainSeconds  int    `json:"drainSeconds"` // 部署時的排空最多多久（秒，預設 30）
+	// TrustedProxies：放在反向代理（nginx 等）後面時，代理的位址（IP 或 CIDR）。只有來自這些位址的連線，
+	// 才採信 X-Forwarded-For 當用戶端位址（登入退避、配對限流、稽核都看它）；代理要自己覆寫這個標頭。預設空＝不信任。
+	TrustedProxies []string `json:"trustedProxies"`
 
 	Version string `json:"-"`
 	Build   string `json:"-"`
@@ -97,6 +100,9 @@ func (c *Config) finish() error {
 	c.PublicOrigin = o
 	if c.TLSMode == "files" && (c.CertFile == "" || c.KeyFile == "") {
 		return errors.New("files 模式要設定 certFile 與 keyFile")
+	}
+	if _, err := parseTrustedProxies(c.TrustedProxies); err != nil {
+		return err
 	}
 	return nil
 }
