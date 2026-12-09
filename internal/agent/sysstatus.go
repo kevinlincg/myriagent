@@ -12,13 +12,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kevinlincg/myriagent/internal/syncproto"
 	"github.com/kevinlincg/myriagent/internal/sysstat"
 )
 
 // 電腦狀態面板（C# Hub/AgentHub.Monitor.cs、SystemStatus/SystemMonitor.cs；web-protocol 的 monitor 與 deviceStats）：
 // 網頁開著面板而且看得到時送 monitor {on:true}，中樞記下是哪些視窗；有任何一個時這台每秒取樣（打開時立刻取第一次），
 // deviceStats 只送給開著面板的視窗。視窗關閉就不算開著，網頁收到 init 之後會再送一次 monitor。
-// 這一版還沒有同步：只有這台（id 是 null、rttMs 是 null），hub 是 null。
+// 已配對連線時 deviceStats 還合併伺服器轉來的其他電腦與主機的負載（sync_stats.go 收的 StatsUpdate；這台的 id、rttMs 也從同步來），
+// 面板開著也讓同步連線改成 2 秒送一次 StatsPublish（watch）；沒配對時只有這台（id 是 null、rttMs 是 null），hub 是 null。
 // 電腦選單的 deviceControl（喇叭音量、靜音、立即關閉螢幕；C# AgentHub.DeviceControl.cs）也在這裡，只做這台的
 
 const statsInterval = time.Second
@@ -62,13 +64,17 @@ func init() {
 func (h *Hub) setMonitor(v *View, on bool) {
 	m := h.monitor()
 	if !on {
-		delete(m.views, v)
+		if m.views[v] {
+			delete(m.views, v)
+			statsKick(h)
+		}
 		return
 	}
 	if m.views[v] {
 		return
 	}
 	m.views[v] = true
+	statsKick(h)
 	if m.latest != nil {
 		h.sendTo(v, h.deviceStatsMsg(m.latest))
 	}
@@ -120,20 +126,41 @@ func machineName() string {
 	return n
 }
 
-// deviceStatsMsg：deviceStats（web-protocol 第一節）：這台一筆（DeviceStatsView）
+// deviceStatsMsg：deviceStats（web-protocol 第一節）：第一筆是這台（DeviceStatsView，已配對時 id 是 deviceId、rttMs 是和伺服器的往返），
+// 之後是伺服器轉來的其他電腦（略過自己），hub 是伺服器主機的負載（沒有就是 null；持有 h.mu）
 func (h *Hub) deviceStatsMsg(s *deviceSample) map[string]any {
-	st := s.stats
-	disks := st.Disks
-	if disks == nil {
-		disks = []sysstat.Disk{}
+	st := statsOf(h)
+	st.mu.Lock()
+	selfID, rtt, remote, hub, at := st.selfID, st.rtt, st.remote, st.hub, st.at
+	st.mu.Unlock()
+	ds := syncproto.FromSysstat(s.stats)
+	ds.RttMs = rtt
+	var id *string
+	if selfID != "" {
+		id = &selfID
 	}
-	view := map[string]any{
-		"id": nil, "self": true, "name": nilIfEmpty(machineName()), "seq": s.seq, "ageMs": max(0, time.Since(s.takenAt).Milliseconds()),
-		"cpu": st.CPU, "cores": st.Cores, "cpuName": st.CPUName, "memUsed": st.MemUsed, "memTotal": st.MemTotal,
-		"disks": disks, "netRx": st.NetRx, "netTx": st.NetTx, "rttMs": nil, "uptimeSec": st.UptimeSec,
-		"gpus": []any{}, "cpuTemp": nil, "cpuTempSource": nil,
+	name := nilStrPtr(machineName())
+	devices := []any{syncproto.WebView(id, true, name, s.seq, max(0, time.Since(s.takenAt).Milliseconds()), ds)}
+	held := time.Since(at).Milliseconds()
+	for _, e := range remote {
+		if e.DeviceID == selfID {
+			continue
+		}
+		eid := e.DeviceID
+		devices = append(devices, syncproto.WebView(&eid, false, nil, e.Seq, e.AgeMs+held, e.Stats))
 	}
-	return map[string]any{"type": "deviceStats", "devices": []any{view}, "hub": nil}
+	var hubView any
+	if hub != nil {
+		hubView = syncproto.HubWebView(*hub, hub.AgeMs+held)
+	}
+	return map[string]any{"type": "deviceStats", "devices": devices, "hub": hubView}
+}
+
+func nilStrPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // ---- 電腦選單：喇叭音量、靜音、關閉螢幕 ----
