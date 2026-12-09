@@ -95,6 +95,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/trust", s.ownerAPI(false, false, s.handleTrust))
 	mux.HandleFunc("POST /api/v1/devices/{id}/revoke", s.ownerAPI(true, true, s.handleDeviceRevoke))
 	mux.HandleFunc("POST /api/v1/devices/{id}/remove", s.ownerAPI(true, true, s.handleDeviceRemove))
+	for _, r := range routes {
+		mux.HandleFunc(r.pattern, r.make(s))
+	}
 	mux.HandleFunc("/ws/v1/device", s.handleDeviceWS)
 	mux.HandleFunc("/ws/v1/browser", s.handleBrowserWS)
 	mux.HandleFunc("/app", s.handleApp)

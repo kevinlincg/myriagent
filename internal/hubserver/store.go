@@ -21,7 +21,8 @@ type store struct {
 	path string
 }
 
-const schemaVersion = 1
+// schemaVersion：1＝第一波的結構；2＝第二波（開放 registerSchema 登記額外資料表；第二波只在這裡改這一次）
+const schemaVersion = 2
 
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -79,6 +80,12 @@ func (s *store) migrate() error {
 	for _, q := range schema {
 		if _, err := s.db.Exec(q); err != nil {
 			return fmt.Errorf("建立資料表失敗：%w", err)
+		}
+	}
+	// 從版本 1 升上來：核心的表不變，只是補上登記的額外資料表（全部 IF NOT EXISTS，舊資料庫原樣可用）
+	for _, q := range schemaExtra {
+		if _, err := s.db.Exec(q); err != nil {
+			return fmt.Errorf("建立登記的資料表失敗：%w", err)
 		}
 	}
 	_, err := s.db.Exec(`INSERT INTO kv(key,value) VALUES('schema',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, strconv.Itoa(schemaVersion))

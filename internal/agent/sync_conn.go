@@ -43,6 +43,10 @@ func (c *syncConn) HandleMsg(ctx context.Context, method string, data json.RawMe
 		var n syncproto.Notice
 		_ = json.Unmarshal(data, &n)
 		log.Printf("同步：伺服器通知 %s %s", n.Kind, n.Text)
+	default:
+		if f := syncMsgHandlers[method]; f != nil {
+			f(c.s, c, data)
+		}
 	}
 }
 
@@ -165,7 +169,7 @@ func (s *syncer) connectOnce(ctx context.Context) error {
 	s.mu.Unlock()
 	hello := syncproto.HelloRequest{ProtocolVersion: syncproto.ProtocolVersion, DeviceID: cfg.DeviceID, BootID: bootID, AppVersion: Version,
 		MachineName: machineName(), UserName: syncUserName(), NonceD: nonceD, ObservedSpkiSHA256: observed, Policy: policy,
-		Features: []string{syncproto.FeatureConv, syncproto.FeatureCmd}}
+		Features: syncproto.Features()}
 	var hr syncproto.HelloResponse
 	sent := time.Now()
 	hctx, hcancel := context.WithTimeout(ctx, 30*time.Second)

@@ -74,6 +74,13 @@ func init() {
 		if s == nil || c.Meta.IsDraft || c.Meta.Ephemeral {
 			return
 		}
+		send, metaOnly := syncPublishPolicy(h, c)
+		if !send {
+			return
+		}
+		if metaOnly {
+			items = nil
+		}
 		p := &s.pub
 		p.mu.Lock()
 		online := p.online
@@ -87,7 +94,7 @@ func init() {
 		}
 		wire := make(map[string]json.RawMessage, len(items))
 		for _, it := range items {
-			wire[it.ID] = syncWireItem(it)
+			wire[it.ID] = syncWireItemFor(s, c, it)
 		}
 		p.mu.Lock()
 		pc := p.convs[c.Meta.ID]
@@ -122,7 +129,10 @@ func syncWireMeta(h *Hub, c *Conv) (json.RawMessage, json.RawMessage) {
 
 // syncWireItem：上傳的項目＝網頁的 Item，去掉只在宿主的欄位（原文、工具 id、CLI 請求 id），等待中的卡片加上摘要 rd1；
 // 太大的長欄位只留尾段（伺服器單筆上限）。以 map 序列化：鍵排序固定，同樣的內容一定是同樣的位元組（對帳的雜湊靠它）
-func syncWireItem(it *Item) json.RawMessage {
+func syncWireItem(it *Item) json.RawMessage { return syncWireItemFor(nil, nil, it) }
+
+// syncWireItemFor 同 syncWireItem，並套用 registerWireItemHook 登記的改寫（s、c 可為 nil）
+func syncWireItemFor(s *syncer, c *Conv, it *Item) json.RawMessage {
 	b, _ := json.Marshal(it)
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
@@ -131,6 +141,9 @@ func syncWireItem(it *Item) json.RawMessage {
 	delete(m, "requestId")
 	if d := syncItemDigest(it); d != "" {
 		m["requestDigest"] = d
+	}
+	for _, f := range wireItemHooks {
+		f(s, c, m)
 	}
 	out, _ := json.Marshal(m)
 	if len(out) <= syncMaxItemBytes {
@@ -187,6 +200,9 @@ func syncSummaries(h *Hub) []syncproto.ConvSummary {
 	out := []syncproto.ConvSummary{}
 	for _, c := range h.convs {
 		if c.Meta.IsDraft || c.Meta.Ephemeral {
+			continue
+		}
+		if send, _ := syncPublishPolicy(h, c); !send {
 			continue
 		}
 		wd := ""
@@ -277,9 +293,18 @@ func (s *syncer) fullConv(ctx context.Context, conn *syncConn, id, serverDigest 
 		s.h.mu.Unlock()
 		return nil
 	}
+	send, metaOnly := syncPublishPolicy(s.h, c)
+	if !send {
+		s.h.mu.Unlock()
+		return nil
+	}
 	hb, cb := syncWireMeta(s.h, c)
 	items := make([]*Item, len(c.Items))
-	copy(items, c.Items)
+	if !metaOnly {
+		copy(items, c.Items)
+	} else {
+		items = items[:0]
+	}
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].Seq != items[j].Seq {
 			return items[i].Seq < items[j].Seq
@@ -289,7 +314,7 @@ func (s *syncer) fullConv(ctx context.Context, conn *syncConn, id, serverDigest 
 	wire := make([]json.RawMessage, len(items))
 	refs := make([]syncproto.ItemRef, len(items))
 	for i, it := range items {
-		wire[i] = syncWireItem(it)
+		wire[i] = syncWireItemFor(s, c, it)
 		refs[i] = syncproto.ItemRef{ID: it.ID, Hash: syncproto.HashBytes(wire[i])}
 	}
 	s.h.mu.Unlock()
@@ -336,6 +361,11 @@ func (s *syncer) publishLoop(ctx context.Context, conn *syncConn) error {
 	}
 	if err := s.sendState(ctx, conn, true); err != nil {
 		return err
+	}
+	for _, f := range syncOnlineHooks {
+		if err := f(ctx, s, conn); err != nil {
+			return err
+		}
 	}
 	var man syncproto.ManifestResponse
 	if err := s.callCtx(ctx, conn, syncproto.MManifest, struct{}{}, &man); err != nil {

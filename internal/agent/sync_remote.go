@@ -168,6 +168,7 @@ func (r *syncRemote) execute(conn *syncConn, d *syncproto.CommandDelivery) (sync
 	}
 
 	// 5c～5h：在中樞的鎖底下看這台的事實
+	rx := remoteExecs[name]
 	h.mu.Lock()
 	var c *Conv
 	facts := syncproto.TierFacts{}
@@ -191,6 +192,10 @@ func (r *syncRemote) execute(conn *syncConn, d *syncproto.CommandDelivery) (sync
 				t = h.conversationDefault(c.Meta.Provider).Permission
 			}
 			facts.TargetMode = &t
+		}
+	} else if rx != nil {
+		if rx.facts != nil {
+			facts = rx.facts(h, cmd)
 		}
 	} else if acct, _ := cmd["accountId"].(string); h.account(acct) == nil {
 		h.mu.Unlock()
@@ -243,7 +248,11 @@ func (r *syncRemote) execute(conn *syncConn, d *syncproto.CommandDelivery) (sync
 	r.remember(d.CommandID, syncSeen{Digest: v.Digest, State: "executing", At: time.Now().UnixMilli()})
 	view := &View{id: -1, out: make(chan []byte, 512), mode: "remote", open: map[string]bool{}, visible: map[string]bool{}}
 	res := syncproto.CommandResult{CommandID: d.CommandID, State: "done"}
-	if name == "conversationCreate" {
+	if rx != nil {
+		if code, msg := rx.run(r, d.CommandID, cmd, view); code != "" {
+			res = rejected(d.CommandID, code, msg)
+		}
+	} else if name == "conversationCreate" {
 		if code, msg := r.create(d.CommandID, cmd, view); code != "" {
 			res = rejected(d.CommandID, code, msg)
 		}
