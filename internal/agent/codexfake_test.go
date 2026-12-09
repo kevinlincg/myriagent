@@ -248,6 +248,10 @@ func fakeCodex() {
 					map[string]any{"step": "讀檔", "status": "completed"}, map[string]any{"step": "改檔", "status": "inProgress"}}})
 				say("m-plan", "照計畫做")
 				complete("completed", "")
+			case strings.Contains(text, "額度用完") && fakeQuotaHit():
+				// 訂閱額度用完（accountswitch_test.go）：error 通知帶 codexErrorInfo usageLimitExceeded、willRetry:false
+				notify("error", map[string]any{"threadId": curThread, "turnId": curTurn, "willRetry": false, "error": map[string]any{"message": "You've hit your usage limit", "codexErrorInfo": "usageLimitExceeded"}})
+				complete("failed", "")
 			case strings.Contains(text, "失敗"):
 				notify("error", map[string]any{"threadId": curThread, "turnId": curTurn, "willRetry": true, "error": map[string]any{"message": "斷線"}})
 				notify("error", map[string]any{"threadId": curThread, "turnId": curTurn, "willRetry": true, "error": map[string]any{"message": "斷線"}})

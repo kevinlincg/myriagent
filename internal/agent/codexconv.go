@@ -618,11 +618,13 @@ func (h *Hub) onCodexNotify(convID string, p *codexProc, method string, params m
 				errMsg = p.turnError
 			}
 		}
+		h.switchCodexTurnCompleted(c, turn, status) // 額度用完的偵測（accountswitch.go）
 		h.codexFinishTurn(c, p, status, errMsg)
 	case "error":
 		e, _ := params["error"].(map[string]any)
 		msg := orDefault(str(e, "message"), "Codex 發生錯誤")
 		if retry, _ := params["willRetry"].(bool); !retry {
+			h.switchCodexError(c, e)
 			// 最後的錯誤：codex 接著送 turn/completed（failed，error 是同一段文字），由這一輪的結束回報
 			p.turnError = msg
 			if usageLimitError(e) {

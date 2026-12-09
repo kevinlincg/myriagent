@@ -36,6 +36,8 @@ type fakeACPServer struct {
 	prompt  json.RawMessage // 還沒回應的 session/prompt
 	script  string
 	waiting map[int64]string
+	// lockBilling：這個程序收到過「額度用完」的提問（accountswitch_test.go）；grok 之後的 _x.ai/billing 回已鎖定
+	lockBilling bool
 }
 
 func fakeACP(flavor string) {
@@ -161,6 +163,10 @@ func (s *fakeACPServer) onRequest(id json.RawMessage, method string, params map[
 	case "_x.ai/auth/info":
 		s.respond(id, map[string]any{"email": "grok@example.com"})
 	case "_x.ai/billing":
+		if s.lockBilling { // 額度用完的劇本（accountswitch_test.go）：額度已滿而且鎖定
+			s.respond(id, map[string]any{"subscription_tier": "SuperGrok", "config": map[string]any{"creditUsagePercent": 100, "currentPeriod": map[string]any{"type": "USAGE_PERIOD_TYPE_MONTHLY", "end": time.Now().Add(3 * time.Hour).Unix()}}})
+			return
+		}
 		s.respond(id, map[string]any{"subscription_tier": "SuperGrok"})
 	case "session/new":
 		s.newSeq++
@@ -242,6 +248,16 @@ var fakePermissionOptions = []any{
 func (s *fakeACPServer) runScript(text string) {
 	s.script = ""
 	switch {
+	case strings.Contains(text, "額度用完") && fakeQuotaHit():
+		if s.flavor == "grok" {
+			s.lockBilling = true
+			s.say("（grok 沒有帶內額度錯誤）")
+			s.finish("end_turn", 10, 5)
+			break
+		}
+		// agy：session/prompt 以錯誤回應（訂閱額度耗盡）
+		s.emit(map[string]any{"jsonrpc": "2.0", "id": s.prompt, "error": map[string]any{"code": -32603, "message": "individual quota reached"}})
+		s.prompt = nil
 	case strings.Contains(text, "工具"):
 		raw := map[string]any{"command": "echo hello"}
 		if s.flavor == "agy" {
