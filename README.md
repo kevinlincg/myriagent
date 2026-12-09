@@ -90,6 +90,33 @@ dotnet run --project src/Myriagent -c Release
 
 完整步驟見 **[安裝文件](docs/install.md)**；要讓多台電腦同步、用手機操作，見 **[架設 MyriagentHub](docs/hub-setup.md)**。
 
+## 在新電腦上繼續開發（Mac 版，`go` 分支）
+
+這個 fork 的 Mac 版在 **`go` 分支**（Go＋Swift 重寫），不是 `main`。代理用的說明在 [CLAUDE.md](CLAUDE.md)，計畫在 [docs/go/PLAN.md](docs/go/PLAN.md)。
+
+**需要先裝**：Go 1.24 以上、Xcode Command Line Tools（`xcode-select --install`，提供 swiftc、codesign、lipo）、git、gh（選用）。
+執行時至少要一種代理 CLI（Claude Code、Codex、agy 或 Grok），並在 app 裡登入。
+
+```bash
+git clone -b go https://github.com/kevinlincg/myriagent.git
+cd myriagent
+go mod download
+go vet ./... && go test -race -count=1 ./...
+go run ./cmd/myriagent agent --data /tmp/myriagent-dev --open   # 用獨立資料夾試跑，瀏覽器開介面
+macos/build.sh                      # 產生 dist/Clode Myriagent.app（打開它會裝成登入自動啟動）
+```
+
+**不在 repo 裡、新電腦要自己準備的東西**（沒有 `.env`，建置不需要任何金鑰）：
+
+| 項目 | 什麼時候需要 |
+|---|---|
+| 各代理 CLI 的登入（Claude、Codex、agy、Grok） | 實際對話時；在 app 的「新增帳戶」登入，存在各自的設定資料夾或鑰匙圈 |
+| `SIGN_IDENTITY`：Developer ID Application 憑證（放鑰匙圈） | 只有要正式簽章發佈時；沒設就用臨時簽章，自己這台用沒問題 |
+| `NOTARY_PROFILE`：`xcrun notarytool store-credentials` 建的 profile | 只有要送 Apple 公證時 |
+| `gh auth login` | 要推分支、看 CI 時 |
+
+還沒併進 `go` 的工作在 `go-claude-chat`、`go-hub-sync` 兩個分支。
+
 ## 文件
 
 | 文件 | 內容 |
