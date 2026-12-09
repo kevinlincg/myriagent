@@ -69,13 +69,25 @@ func TestListInspectAndUsage(t *testing.T) {
 	if ExePath(p.Pid) == "" || Cwd(p.Pid) == "" {
 		t.Fatal("讀不到執行檔路徑或工作目錄")
 	}
-	if u, ok := ReadUsage(os.Getpid()); !ok || u.CPUNs == 0 || u.Mem == 0 {
+	// Linux 的 CPU 時間以 10 毫秒（CLK_TCK）為單位累計，剛起來的測試程序可能還沒走完一格而讀到 0：
+	// 讀到 0 就燒一點 CPU 再讀，最多等 3 秒
+	u, ok := ReadUsage(os.Getpid())
+	for deadline := time.Now().Add(3 * time.Second); ok && u.CPUNs == 0 && time.Now().Before(deadline); {
+		for i := uint64(0); i < 20_000_000; i++ {
+			spinSink += i * i
+		}
+		u, ok = ReadUsage(os.Getpid())
+	}
+	if !ok || u.CPUNs == 0 || u.Mem == 0 {
 		t.Fatalf("用量不對：%+v", u)
 	}
 	if !Alive(p.Pid, p.Start) || Alive(p.Pid, p.Start+1) {
 		t.Fatal("Alive 沒有比對建立時間")
 	}
 }
+
+// spinSink：燒 CPU 的迴圈寫到這裡，編譯器才不會把迴圈整個刪掉
+var spinSink uint64
 
 func TestKillTree(t *testing.T) {
 	c := startChild(t, "PROCS_TEST_SPAWN=1")
