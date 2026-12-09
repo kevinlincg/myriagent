@@ -23,19 +23,20 @@ func init() {
 		if a == nil {
 			return
 		}
+		method := ""
 		switch m := msg["method"].(type) {
 		case nil:
 		case string:
-			if m == "deviceCode" {
-				h.loginProgress(a.ID, "這一版還不支援裝置碼登入，請改用一般登入", true, boolPtr(false))
+			if m != deviceCodeMethod {
+				log.Printf("accountLogin 的 method 看不懂，忽略這個指令")
 				return
 			}
+			method = m
+		default:
 			log.Printf("accountLogin 的 method 看不懂，忽略這個指令")
 			return
-		default:
-			return
 		}
-		h.startLogin(a)
+		h.startLoginMethod(a, method)
 	})
 	registerCommand("accountLoginCancel", func(h *Hub, v *View, _ *Conv, msg map[string]any) {
 		if a := h.account(str(msg, "accountId")); a != nil {
