@@ -1,4 +1,4 @@
-"""產生 app 圖示 src/Myriagent/app.ico（16～256 px 多尺寸）與網頁的 favicon src/Myriagent/Web/favicon.ico。
+"""產生 app 圖示 src/Myriagent/app.ico（16～256 px 多尺寸）與網頁的 favicon web/favicon.ico。
 
 用法：python tools/make_icon.py [預覽.png]（Pillow 裝在使用者的 site-packages 時不能加 -I）
 需要 Pillow。圖案是品牌「萬象星群」（2026-10-31 使用者選定，同網頁標題列 Web/icons.js 的 BRAND_SVG）：
@@ -17,7 +17,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "src", "Myriagent", "app.ico")
 SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
-FAVICON_OUT = os.path.join(ROOT, "src", "Myriagent", "Web", "favicon.ico")
+FAVICON_OUT = os.path.join(ROOT, "web", "favicon.ico")
 FAVICON_SIZES = [16, 24, 32, 48, 64]
 
 # 以 24 為邊長的座標：[(圈的半徑, 間隔數, 光點半徑, 顏色)]，C 從 40° 順時針排到 320°（缺口朝右；16～24 px 缺口開到 ±55° 才看得出是 C）

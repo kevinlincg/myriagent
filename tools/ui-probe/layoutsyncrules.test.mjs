@@ -1,7 +1,7 @@
 // 電腦選單的同步對話框排版（2026-12-07；Web/layoutsyncrules.js）的純規則
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as R from '../../src/Myriagent/Web/layoutsyncrules.js';
+import * as R from '../../web/layoutsyncrules.js';
 
 const W = (...panes) => ({ panes: panes.map((tabs, i) => ({ id: 'p' + (i + 1), tabs, active: tabs[0] || null })) });
 
