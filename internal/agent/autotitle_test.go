@@ -95,7 +95,7 @@ func TestAutoTitleLiveProcessAndFallbacks(t *testing.T) {
 		called.Add(1)
 		return autoTitleResult{title: "不該用到"}
 	}
-	defer func() { autoTitleRun = runClaudeTitle }()
+	defer func() { autoTitleRun = runTitleRequest }()
 	tv.send(map[string]any{"cmd": "autoTitle", "conversationId": id})
 	opsWait(t, "改名", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.convs[id].Meta.Title == "修正報表日期" })
 	opsWait(t, "titling 結束", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return !h.convs[id].titling })
@@ -127,7 +127,7 @@ func TestAutoTitleFailureUsesFallbackAndRespectsManualRename(t *testing.T) {
 	autoTitleRun = func(context.Context, autoTitleRequest) autoTitleResult {
 		return autoTitleResult{err: "結束碼 1：額度用完"}
 	}
-	defer func() { autoTitleRun = runClaudeTitle }()
+	defer func() { autoTitleRun = runTitleRequest }()
 	tv.send(map[string]any{"cmd": "autoTitle", "conversationId": id})
 	tv.wait("說明原因", func(m map[string]any) bool {
 		return m["type"] == "toast" && strings.Contains(m["text"].(string), "沒能用 AI 產生標題（結束碼 1：額度用完），已改用最近的訊息命名")

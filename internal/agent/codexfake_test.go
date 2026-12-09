@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 )
@@ -27,6 +28,18 @@ func init() { fakeCLIs["codex"] = fakeCodex }
 func fakeCodex() {
 	if len(os.Args) > 1 && os.Args[1] == "doctor" {
 		fmt.Println(`{"schemaVersion":1,"codexVersion":"0.170.0","overallStatus":"ok","generatedAt":"2026-11-20T00:00:00Z","checks":{"auth":{"status":"ok","summary":"已登入"},"network":{"status":"warn","summary":"慢","remediation":"檢查網路"}}}`)
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "exec" { // 產生標題（codex exec）：把最後的回覆寫進 --output-last-message
+		for i, a := range os.Args {
+			if a == "--output-last-message" && i+1 < len(os.Args) {
+				stdin, _ := io.ReadAll(os.Stdin)
+				if p := os.Getenv("MYRIAGENT_FAKE_CODEX_EXEC_LOG"); p != "" {
+					_ = os.WriteFile(p, stdin, 0o644)
+				}
+				_ = os.WriteFile(os.Args[i+1], []byte("「Codex 產生的標題」。\n"), 0o644)
+			}
+		}
 		return
 	}
 	in := bufio.NewScanner(os.Stdin)
