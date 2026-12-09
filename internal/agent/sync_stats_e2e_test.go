@@ -69,7 +69,7 @@ func TestStatsTwoAgentsWatchGating(t *testing.T) {
 	// 兩邊都至少送過一次（量得到往返時間）
 	for _, h := range []*Hub{h1, h2} {
 		h := h
-		waitCond(t, "量到往返時間", func() bool {
+		statsWaitCond(t, "量到往返時間", func() bool {
 			st := statsOf(h)
 			st.mu.Lock()
 			defer st.mu.Unlock()
@@ -83,7 +83,7 @@ func TestStatsTwoAgentsWatchGating(t *testing.T) {
 		self, ot string
 	}{{h1, dev1, dev2}, {h2, dev2, dev1}} {
 		c := c
-		waitCond(t, "名冊有兩台都在線", func() bool {
+		statsWaitCond(t, "名冊有兩台都在線", func() bool {
 			r := rosterDevices(c.h)
 			return len(r) == 2 && r[0].(map[string]any)["online"] == true && r[1].(map[string]any)["online"] == true
 		})
@@ -125,7 +125,7 @@ func TestStatsTwoAgentsWatchGating(t *testing.T) {
 	if devs := m["devices"].([]any); len(devs) != 2 {
 		t.Fatalf("自己不能出現兩次：%v", devs)
 	}
-	waitCond(t, "自己的 rttMs", func() bool {
+	statsWaitCond(t, "自己的 rttMs", func() bool {
 		return statsViewOf(lastStats(tv1), dev1)["rttMs"] != nil
 	})
 	if statsReceived(h2) != 0 {
@@ -153,7 +153,7 @@ func TestStatsTwoAgentsWatchGating(t *testing.T) {
 
 	// 連線中斷：名冊全部標成離線（最後上線時間照舊），遠端狀態清空
 	s1.stopConnection()
-	waitCond(t, "名冊離線", func() bool {
+	statsWaitCond(t, "名冊離線", func() bool {
 		for _, x := range rosterDevices(h1) {
 			if x.(map[string]any)["online"] == true {
 				return false
@@ -181,7 +181,7 @@ func lastStats(tv *testView) map[string]any {
 	return map[string]any{}
 }
 
-func waitCond(t *testing.T, what string, ok func() bool) {
+func statsWaitCond(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
