@@ -170,7 +170,9 @@ func TestMcpActionBusyAccount(t *testing.T) {
 	mcpOf(h).accounts[acc].checking = true // 正在檢查
 	h.mu.Unlock()
 	tv.send(map[string]any{"cmd": "mcpAction", "accountId": acc, "server": "notion", "action": "authenticate"})
-	tv.wait("忙碌", func(m map[string]any) bool { return m["type"] == "toast" && m["text"] == "這個帳戶的 MCP 正在檢查或授權，請稍候" })
+	tv.wait("忙碌", func(m map[string]any) bool {
+		return m["type"] == "toast" && m["text"] == "這個帳戶的 MCP 正在檢查或授權，請稍候"
+	})
 	if len(*opened) != 0 {
 		t.Fatalf("忙碌時不能開授權頁：%v", *opened)
 	}
