@@ -160,6 +160,7 @@ type Header struct {
 	AccountDelegate  bool      `json:"accountDelegation"`
 	PendingAccount   any       `json:"pendingAccount"`
 	Restart          any       `json:"restart"`
+	ClaudeTerms      any       `json:"claudeTerms"`
 	LastPrompt       *Prompt   `json:"lastPrompt"`
 }
 
