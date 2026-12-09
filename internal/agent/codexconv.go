@@ -67,6 +67,8 @@ type codexProc struct {
 	prevTotal    map[string][2]int64 // 各 thread 上一則 tokenUsage 的 total（輸入、輸出）
 	turnTokens   [2]int64
 	lastCall     [2]int64
+
+	bg codexBG // 背景指令（codexbg.go）
 }
 
 func codexOf(c *Conv) *codexProc {
@@ -832,6 +834,9 @@ func (h *Hub) codexItemCompleted(c *Conv, p *codexProc, item map[string]any) {
 		it.Output = truncateTail(output, 20000)
 	}
 	c.touch(it)
+	if typ == "commandExecution" {
+		h.codexBGCompleted(c, p, id, item, status)
+	}
 	delete(p.tools, id)
 	h.codexStatus(c, "思考中…")
 }
@@ -977,6 +982,7 @@ func (h *Hub) codexFinishTurn(c *Conv, p *codexProc, status, errMsg string) {
 		}
 		// 正常結束時還在跑的指令＝背景指令（unified_exec 的長時間指令會在之後才送 item/completed）：卡片留在執行中
 		if status == "completed" && it.ToolKind == "bash" {
+			p.bg.add(id)
 			continue
 		}
 		if status == "completed" {
@@ -986,6 +992,7 @@ func (h *Hub) codexFinishTurn(c *Conv, p *codexProc, status, errMsg string) {
 		}
 		c.touch(it)
 		delete(p.tools, id)
+		p.bg.remove(id)
 	}
 	// 子代理的 turn/completed 不會再來（停止、失敗）：卡片不能一直轉
 	if status != "completed" {

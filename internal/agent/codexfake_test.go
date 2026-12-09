@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 )
 
 func init() { fakeCLIs["codex"] = fakeCodex }
@@ -172,6 +173,9 @@ func fakeCodex() {
 			first, _ := inputs[0].(map[string]any)
 			text, _ := first["text"].(string)
 			switch {
+			case strings.HasPrefix(text, "（系統通知"):
+				say("m"+curTurn, "收到："+text)
+				complete("completed", "")
 			case strings.Contains(text, "指令"):
 				cmd := map[string]any{"type": "commandExecution", "id": "cmd1", "command": "/bin/zsh -lc 'echo hello'", "cwd": "/tmp", "status": "inProgress",
 					"commandActions": []any{map[string]any{"type": "unknown", "command": "echo hello"}}}
@@ -203,6 +207,24 @@ func fakeCodex() {
 					say("m-fc", fmt.Sprintf("改檔（%s）：%v", curTurn, res["decision"]))
 					complete("completed", "")
 				})
+			case text == "背景":
+				// 一輪結束時指令還在跑（unified_exec 的長時間指令）；檔案出現後才送它的 item/completed（這時沒有一輪在進行）
+				bg := map[string]any{"type": "commandExecution", "id": "bg1", "command": "/bin/zsh -lc 'npm run dev'", "cwd": "/tmp", "status": "inProgress",
+					"commandActions": []any{map[string]any{"type": "unknown", "command": "npm run dev"}}}
+				thread, turn := curThread, curTurn
+				item(true, bg)
+				say("m-bg", "開發伺服器放背景了")
+				complete("completed", "")
+				go func() {
+					for i := 0; i < 600; i++ {
+						if _, err := os.Stat(os.Getenv("MYRIAGENT_FAKE_CODEX_BG_DONE")); err == nil {
+							bg["status"], bg["exitCode"], bg["durationMs"] = "completed", 0, 125000
+							notify("item/completed", map[string]any{"threadId": thread, "turnId": turn, "item": bg})
+							return
+						}
+						time.Sleep(20 * time.Millisecond)
+					}
+				}()
 			case strings.Contains(text, "慢"):
 				say("m-slow", "慢慢來")
 			case strings.Contains(text, "提問"):

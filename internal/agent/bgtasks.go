@@ -235,6 +235,10 @@ func (h *Hub) bgWorkCount(c *Conv) int {
 	if st := claudeBGOf(c); st != nil {
 		return len(st.tasks)
 	}
+	if p := codexOf(c); p != nil {
+		tools, _ := p.bgTools()
+		return len(tools)
+	}
 	return 0
 }
 
@@ -246,6 +250,13 @@ func (h *Hub) hasBackgroundWork(c *Conv) bool {
 // headerBackground：標頭的 background（沒有背景工作是 nil）
 func (h *Hub) headerBackground(c *Conv) any {
 	st := claudeBGOf(c)
+	if p := codexOf(c); p != nil && !c.Meta.IsDraft {
+		tools, starts := p.bgTools()
+		if v := bgView(len(tools), tools, starts, c.startedAt); v != nil {
+			return v
+		}
+		return nil
+	}
 	if st == nil || c.Meta.IsDraft || len(st.tasks) == 0 {
 		return nil
 	}
