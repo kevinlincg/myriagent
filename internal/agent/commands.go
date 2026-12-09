@@ -27,6 +27,9 @@ func (h *Hub) handle(v *View, msg map[string]any) {
 		v.mode = orDefault(str(msg, "mode"), "main")
 		v.ready = true
 		h.sendTo(v, h.initMsg(v, str(msg, "conversationId")))
+		for _, f := range afterInitHooks {
+			f(h, v)
+		}
 	case "layout":
 		if v.mode == "main" {
 			h.settings.Layout = msg["layout"]

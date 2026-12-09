@@ -30,7 +30,19 @@ func (h *Hub) loginProgress(accountID, message string, done bool, success *bool)
 func boolPtr(b bool) *bool { return &b }
 
 // startLogin：登入（或重新登入）。呼叫時持有 h.mu
-func (h *Hub) startLogin(a *Account) {
+func (h *Hub) startLogin(a *Account) { h.startLoginMethod(a, "") }
+
+// startLoginMethod：method 空字串是一般登入、"deviceCode" 是裝置碼登入（目前只有 Codex，codexdevicecode.go）。呼叫時持有 h.mu
+func (h *Hub) startLoginMethod(a *Account, method string) {
+	if method == deviceCodeMethod {
+		if refusal := deviceCodeRefusal(a); refusal != "" {
+			// 登入進行中時不插話（畫面上本來就沒有這個選項；done:true 會讓網頁以為進行中的登入結束了）
+			if !a.rt.loginBusy {
+				h.loginProgress(a.ID, refusal, true, boolPtr(false))
+			}
+			return
+		}
+	}
 	cli := h.clis[a.Provider]
 	if cli == nil || cli.path == "" {
 		h.loginProgress(a.ID, describeAccountStatus(a.Provider, "notInstalled")+"，請先到設定安裝", true, boolPtr(false))
@@ -46,7 +58,7 @@ func (h *Hub) startLogin(a *Account) {
 	a.rt.loginBusy = true
 	ctx, cancel := context.WithCancel(a.lifetime())
 	a.rt.loginCancel = cancel
-	in := loginInput{acct: *a, cliPath: cli.path, env: accountEnv(a), r: h.ar()}
+	in := loginInput{acct: *a, cliPath: cli.path, env: accountEnv(a), r: h.ar(), method: method}
 	in.acct.rt = accountRuntime{}
 	h.pushAccounts()
 	go h.runLogin(ctx, cancel, a, in)
@@ -64,6 +76,7 @@ type loginInput struct {
 	cliPath string
 	env     []string
 	r       *acctRuntime
+	method  string // 登入方式：空字串＝一般、"deviceCode"＝裝置碼
 }
 
 func (h *Hub) runLogin(ctx context.Context, cancel context.CancelFunc, a *Account, in loginInput) {
@@ -95,7 +108,11 @@ func (h *Hub) runLogin(ctx context.Context, cancel context.CancelFunc, a *Accoun
 				ok, err = h.loginConsole(ctx, a, in, []string{"auth", "login", "--claudeai"}, "Claude 登入",
 					"已開啟登入視窗，請在瀏覽器完成 Claude 登入，完成後視窗會自動關閉…", progress)
 			case "Codex":
-				ok, err = h.loginCodex(ctx, a, in, progress)
+				if in.method == deviceCodeMethod {
+					ok, err = h.loginCodexDeviceCode(ctx, a, in, progress)
+				} else {
+					ok, err = h.loginCodex(ctx, a, in, progress)
+				}
 			case "Grok":
 				ok, err = h.loginGrok(ctx, in, progress)
 			case "Antigravity":

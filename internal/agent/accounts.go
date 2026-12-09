@@ -59,6 +59,7 @@ type Account struct {
 type accountRuntime struct {
 	statusText      string
 	loginBusy       bool
+	deviceCode      *codexDeviceCode // 進行中的 Codex 裝置碼登入（codexdevicecode.go）；只在記憶體
 	resetCreditBusy bool
 	loginCancel     context.CancelFunc
 	usage           *usageSnapshot
@@ -327,6 +328,7 @@ func (h *Hub) accountViews() []AccountView {
 			SafeMode:            a.SafeMode && supportsSafeMode(a.Provider),
 			ShareCustomizations: a.shares() && !a.IsSystemDefault && !a.ExistingFolder && supportsSharedCustomizations(a.Provider),
 			LoginBusy:           a.rt.loginBusy,
+			DeviceCodeLogin:     canDeviceCodeLogin(a),
 			ResetCreditBusy:     a.rt.resetCreditBusy,
 			Usage:               h.usageView(a),
 		}

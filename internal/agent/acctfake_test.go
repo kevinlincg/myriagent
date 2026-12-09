@@ -45,7 +45,10 @@ type fakeSpec struct {
 	CodexAccount map[string]any `json:"codexAccount"`
 	CodexLimits  map[string]any `json:"codexLimits"`
 	CodexLogin   bool           `json:"codexLogin"`
-	ResetOutcome string         `json:"resetOutcome"`
+	// 裝置碼登入（type:"chatgptDeviceCode"）：回應內容（nil＝舊版 Codex，回錯誤）；之後送完成通知（CodexLogin 為真時成功，否則 CodexDeviceFail 為真時失敗）
+	CodexDeviceStart map[string]any `json:"codexDeviceStart"`
+	CodexDeviceFail  string         `json:"codexDeviceFail"`
+	ResetOutcome     string         `json:"resetOutcome"`
 
 	AgyUsage     string `json:"agyUsage"`
 	AgyEmail     string `json:"agyEmail"`
@@ -193,6 +196,20 @@ func fakeRPC(s fakeSpec, grok bool) {
 		case "account/rateLimits/read":
 			reply(id, s.CodexLimits)
 		case "account/login/start":
+			if p, _ := m["params"].(map[string]any); p["type"] == "chatgptDeviceCode" {
+				if s.CodexDeviceStart == nil {
+					fail(id, "unknown login type chatgptDeviceCode")
+					break
+				}
+				reply(id, s.CodexDeviceStart)
+				if s.CodexLogin {
+					writeLogin()
+					send(map[string]any{"method": "account/login/completed", "params": map[string]any{"success": true, "loginId": "L1"}})
+				} else if s.CodexDeviceFail != "" {
+					send(map[string]any{"method": "account/login/completed", "params": map[string]any{"success": false, "loginId": "L1", "error": s.CodexDeviceFail}})
+				}
+				break
+			}
 			reply(id, map[string]any{"authUrl": "https://auth.openai.com/oauth?x=1", "loginId": "L1"})
 			if s.CodexLogin {
 				writeLogin()
