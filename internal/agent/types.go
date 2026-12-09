@@ -260,9 +260,10 @@ type Item struct {
 	CliUuid string `json:"cliUuid,omitempty"`
 
 	// 以下只在宿主（不送給網頁）
-	Text      string `json:"text,omitempty"`
-	ToolUseID string `json:"toolUseId,omitempty"`
-	RequestID string `json:"requestId,omitempty"`
+	atts      []*attachment // 送出時帶的附件（回溯、取消插入要放回輸入區；重啟後沒有，改由 Attachments 還原：attrestore.go）
+	Text      string        `json:"text,omitempty"`
+	ToolUseID string        `json:"toolUseId,omitempty"`
+	RequestID string        `json:"requestId,omitempty"`
 }
 
 type QueuedMessage struct {
