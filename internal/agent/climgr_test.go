@@ -173,7 +173,7 @@ func TestCLIUpdateNoEffect(t *testing.T) {
 	}
 }
 
-// npm 安裝的 CLI：有對話在執行時不換檔（npm 會刪掉執行中的檔案）；沒有 npm 時說明
+// npm 安裝的 CLI：有對話在執行也照樣更新（Unix 上執行中的程序握著原本的檔案；clihotupdate.go）；沒有 npm 時說明
 func TestCLINpmUpdateGuards(t *testing.T) {
 	e, _ := newCLIEnv(t, "1.1.0")
 	e.h.mu.Lock()
@@ -189,7 +189,7 @@ func TestCLINpmUpdateGuards(t *testing.T) {
 	msg2 := e.h.clis["Claude"].cli.actionError
 	busy := e.h.clis["Claude"].cli.busy
 	e.h.mu.Unlock()
-	if !strings.Contains(msg, "1 個") || !strings.Contains(msg2, "找不到 npm") || busy {
+	if !strings.Contains(msg, "找不到 npm") || !strings.Contains(msg2, "找不到 npm") || busy {
 		t.Fatalf("%q %q %v", msg, msg2, busy)
 	}
 	if len(e.called("update")) != 0 || len(e.called("install")) != 0 {

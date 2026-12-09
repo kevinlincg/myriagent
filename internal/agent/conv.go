@@ -283,6 +283,7 @@ func (h *Hub) header(c *Conv) Header {
 	hd.Background, hd.CanBackground = h.headerBackground(c), h.canMoveToBackground(c) // bgtasks.go
 	h.codexHeader(c, &hd)                                                             // codexctl.go
 	h.fillConvOps(c, &hd)
+	hd.Restart = h.renderRestart(c)
 	return hd
 }
 

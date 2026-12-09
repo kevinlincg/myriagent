@@ -103,6 +103,9 @@ type CliView struct {
 	InstallBroken   *string        `json:"installBroken"`
 	LastChange      *CliChangeView `json:"lastChange"`
 	RestartPolicy   string         `json:"restartPolicy,omitempty"`
+	// 熱更新彙總（clihotupdate.go）：還在跑舊版的對話數、排定換版的對話數
+	RunningOnOldVersion int `json:"runningOnOldVersion"`
+	RestartPending      int `json:"restartPending"`
 }
 
 // CliChangeView：最近一次已穩定的換版

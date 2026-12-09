@@ -248,11 +248,14 @@ func (h *Hub) redetectCLI(p, origin string) {
 		if before != "" || origin == "app" {
 			info.cli.lastChange = ch
 		}
-		// 閒置的對話關掉程序：下一則訊息以新版重開（執行中的照舊跑完）
+		// 閒置的對話關掉程序：下一則訊息以新版重開（執行中的照舊跑完，一輪結束才關：clihotupdate.go）
 		for _, c := range h.convs {
 			if c.Meta.Provider == p && !c.running {
 				h.closeSession(c)
 			}
+		}
+		if before != "" {
+			h.markConvsOnOldVersion(p, before, version)
 		}
 	}
 	for _, a := range h.accounts {
@@ -322,6 +325,7 @@ func (h *Hub) cliViews() map[string]CliView {
 			v.CheckedAt = &t
 		}
 		v.LastChange = s.lastChange
+		h.fillCliHot(p, &v)
 		out[p] = v
 	}
 	return out
@@ -452,18 +456,9 @@ func (h *Hub) startCLIUpdate(v *View, p string, automatic bool) {
 	if s.busy {
 		return
 	}
-	running, _ := h.runningSessions(p)
 	route := "self"
 	if s.installKind == "npm" {
 		route = "npm"
-	}
-	if running > 0 && (automatic || route == "npm") {
-		if !automatic {
-			// npm 換檔會刪掉執行中的檔案：等對話結束（熱更新的屏障尚未移植）
-			s.actionError = fmt.Sprintf("有 %d 個 %s 的對話正在執行，請等它們結束後再更新", running, providerNames[p])
-			h.pushCLI()
-		}
-		return
 	}
 	npm := ""
 	if route == "npm" {
