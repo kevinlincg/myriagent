@@ -20,8 +20,9 @@ import (
 
 // 自動重新命名（web-protocol 的 autoTitle；C# AgentHub.AutoTitle.cs、AutoTitleRules.cs）：依對話目前在做的事產生簡短標題後改名。
 // 節錄與要試的帳戶在持有 h.mu 時決定好，背景依序跑各帳戶的 claude -p 直到有標題，結果回來再套用。
-// 與 C# 的差異：只有 Claude 能呼叫模型產生標題（含對話開著的程序的 generate_session_title）；Codex／Antigravity／Grok 的帳戶不試
-// （沒有可用的 Claude 帳戶時直接用退而求其次的標題），借用帳戶只看登入狀態、不看額度快照；改名只改標題（Claude 的工作階段名稱不同步）
+// 四種 CLI 都能產生標題（autotitle_xprov.go：codex exec、agy -p、grok --prompt-file；Claude 另有對話開著的程序的 generate_session_title），
+// 要試的帳戶與借用規則在 planTitleAccounts（含用量快照看額度）。與 C# 的差異：「最近用完額度的帳戶」（exhaustedAccounts）這邊還沒有紀錄，
+// 只靠用量快照判斷；改名同步代理端的工作階段名稱在 sessionrename.go
 
 const (
 	atMaxExcerpt      = 8000
@@ -64,7 +65,7 @@ func init() {
 var (
 	titleCtxs sync.Map // *Hub → *titleCtxEntry：app 結束時中止還在跑的標題產生
 	// autoTitleRun：跑一個帳戶的 claude -p（背景執行緒呼叫）；測試換成假的
-	autoTitleRun = runClaudeTitle
+	autoTitleRun = runTitleRequest
 	// titleSeen：每個 Claude 程序給過的標題（generate_session_title 同一個程序第二次起一律回第一次的，對到就當成沒有新的標題）
 	titleSeen sync.Map // *claude.Session → map[string]bool
 )
@@ -86,6 +87,8 @@ type autoTitleRequest struct {
 	exe, label string
 	env        []string
 	excerpt    string
+	provider   string // 這個帳戶的代理種類（決定怎麼跑 CLI）
+	configDir  string // 帳戶的設定資料夾（清理 agy／grok 為了產生標題留下的臨時對話）
 }
 
 type autoTitleResult struct {
@@ -203,57 +206,60 @@ func (h *Hub) finishAutoTitle(v *View, id, before, fallback, success string, fai
 func (h *Hub) renameTitle(c *Conv, title string) {
 	c.Meta.Title = truncateRunes(title, atMaxTitle)
 	c.changed()
+	h.syncAgentSessionTitle(c)
 }
 
-// titleRequests：要試的帳戶：這個對話自己的 Claude 帳戶先，再借用其他已登入的 Claude 帳戶（API Key 計費的不借），最多 atMaxAttempts 個
+// titleRequests：要試的帳戶（planTitleAccounts 的順序），略過找不到 CLI 的，最多 atMaxAttempts 個
 func (h *Hub) titleRequests(c *Conv, excerpt string) []autoTitleRequest {
-	cli := h.clis["Claude"]
-	if cli == nil || cli.path == "" {
-		return nil
-	}
-	var plan []*Account
-	own := h.account(c.Meta.AccountID)
-	if own != nil && own.Provider == "Claude" && own.status != "notLoggedIn" && own.status != "notInstalled" {
-		plan = append(plan, own)
-	}
-	for _, a := range h.accounts {
-		if a.Provider == "Claude" && a.status == "ready" && (own == nil || a.ID != own.ID) {
-			plan = append(plan, a)
-		}
-	}
 	var out []autoTitleRequest
-	for _, a := range plan {
+	for _, a := range h.planTitleAccounts(c.Meta.AccountID, time.Now().UnixMilli()) {
 		if len(out) >= atMaxAttempts {
 			break
 		}
-		out = append(out, autoTitleRequest{exe: cli.path, label: a.Label, env: commandEnv(a), excerpt: excerpt})
+		cli := h.clis[a.Provider]
+		if cli == nil || cli.path == "" {
+			continue
+		}
+		out = append(out, autoTitleRequest{exe: cli.path, label: a.Label, env: commandEnv(a), excerpt: excerpt, provider: a.Provider, configDir: a.resolveConfigDir()})
 	}
 	return out
 }
 
-// runClaudeTitle：跑 claude -p（節錄從 stdin；不帶工具、不留紀錄；工作資料夾是快取下的空資料夾，不讀到任何專案的 CLAUDE.md）
-func runClaudeTitle(ctx context.Context, r autoTitleRequest) autoTitleResult {
-	cache, _ := os.UserCacheDir()
-	dir := filepath.Join(cache, "myriagent", "autotitle-cwd")
+// runTitleProc：跑一個產生標題的 CLI（可帶 stdin；工作資料夾是快取下的空資料夾，不讀到任何專案的 CLAUDE.md、AGENTS.md）。
+// 結束時連同整個程序群組一起結束
+func runTitleProc(ctx context.Context, exe string, args, env []string, stdin string) (stdout, stderr string, code int, timedOut bool) {
+	dir := filepath.Join(titleCacheDir(), "autotitle-cwd")
 	_ = os.MkdirAll(dir, 0o755)
 	ctx, cancel := context.WithTimeout(ctx, atTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, r.exe, claudeTitleArgs()...)
-	cmd.Env, cmd.Dir = r.env, dir
-	cmd.Stdin = strings.NewReader(r.excerpt)
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Env, cmd.Dir = env, dir
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err := cmd.Run()
-	code := 0
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		code = ee.ExitCode()
 	} else if err != nil {
 		code = -1
 	}
-	return parseClaudeTitle(code, out.String(), errb.String(), ctx.Err() != nil)
+	return out.String(), errb.String(), code, ctx.Err() != nil
+}
+
+func titleCacheDir() string {
+	cache, _ := os.UserCacheDir()
+	return filepath.Join(cache, "myriagent")
+}
+
+// runClaudeTitle：跑 claude -p（節錄從 stdin；不帶工具、不留紀錄）
+func runClaudeTitle(ctx context.Context, r autoTitleRequest) autoTitleResult {
+	out, errs, code, timedOut := runTitleProc(ctx, r.exe, claudeTitleArgs(), r.env, r.excerpt)
+	return parseClaudeTitle(code, out, errs, timedOut)
 }
 
 func claudeTitleArgs() []string {

@@ -108,6 +108,7 @@ func (h *Hub) handle(v *View, msg map[string]any) {
 			if t != "" {
 				c.Meta.Title = truncateRunes(t, 80)
 				c.changed()
+				h.syncAgentSessionTitle(c)
 			}
 		}
 	case "delete":
