@@ -192,13 +192,17 @@ func TestQuestionAnswer(t *testing.T) {
 }
 
 func TestQueueWhileRunningAndStop(t *testing.T) {
-	_, tv := newTestHub(t)
+	h, tv := newTestHub(t)
 	id := tv.newDraft()
 	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "慢一點"})
 	tv.wait("執行中", func(m map[string]any) bool {
 		hd, _ := m["header"].(map[string]any)
 		return m["type"] == "header" && hd["running"] == true
 	})
+	// 已經按了停止、還沒結束的這一輪不能插入（steer.go）：新的訊息排進佇列等這一輪結束
+	h.mu.Lock()
+	h.convs[id].stopping = true
+	h.mu.Unlock()
 	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "第二則"})
 	tv.wait("排進佇列", func(m map[string]any) bool {
 		c, _ := m["composer"].(map[string]any)

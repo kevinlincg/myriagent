@@ -190,7 +190,7 @@ func (h *Hub) conversationList() []ConversationSummary {
 	now := time.Now()
 	list := []ConversationSummary{}
 	for _, c := range h.convs {
-		if c.Meta.IsDraft {
+		if c.Meta.IsDraft || c.Meta.Ephemeral {
 			continue
 		}
 		list = append(list, ConversationSummary{
@@ -198,7 +198,7 @@ func (h *Hub) conversationList() []ConversationSummary {
 			Group: groupLabel(time.UnixMilli(c.Meta.UpdatedAt), now), UpdatedAt: c.Meta.UpdatedAt,
 			WorkingDirectory: c.workDir(h), CustomFolder: c.Meta.CustomFolder,
 			Running: c.running, Waiting: c.waiting(), Unread: c.unread,
-			ProgramCount: h.programCount(c), Background: h.hasBackgroundWork(c),
+			ProgramCount: h.programCount(c), Background: h.hasBackgroundWork(c), Titling: c.titling,
 		})
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].UpdatedAt > list[j].UpdatedAt })

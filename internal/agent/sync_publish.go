@@ -71,7 +71,7 @@ func (p *syncPublisher) markState() {
 func init() {
 	registerFlushHook(func(h *Hub, c *Conv, items []*Item, header, composer bool) {
 		s := syncerOf(h)
-		if s == nil || c.Meta.IsDraft {
+		if s == nil || c.Meta.IsDraft || c.Meta.Ephemeral {
 			return
 		}
 		p := &s.pub
@@ -186,7 +186,7 @@ func syncItemDigest(it *Item) string {
 func syncSummaries(h *Hub) []syncproto.ConvSummary {
 	out := []syncproto.ConvSummary{}
 	for _, c := range h.convs {
-		if c.Meta.IsDraft {
+		if c.Meta.IsDraft || c.Meta.Ephemeral {
 			continue
 		}
 		wd := ""
@@ -273,7 +273,7 @@ func (s *syncer) sendState(ctx context.Context, conn *syncConn, force bool) erro
 func (s *syncer) fullConv(ctx context.Context, conn *syncConn, id, serverDigest string) error {
 	s.h.mu.Lock()
 	c := s.h.convs[id]
-	if c == nil || c.Meta.IsDraft {
+	if c == nil || c.Meta.IsDraft || c.Meta.Ephemeral {
 		s.h.mu.Unlock()
 		return nil
 	}
@@ -344,7 +344,7 @@ func (s *syncer) publishLoop(ctx context.Context, conn *syncConn) error {
 	s.h.mu.Lock()
 	ids := make([]string, 0, len(s.h.convs))
 	for id, c := range s.h.convs {
-		if !c.Meta.IsDraft {
+		if !c.Meta.IsDraft && !c.Meta.Ephemeral {
 			ids = append(ids, id)
 		}
 	}

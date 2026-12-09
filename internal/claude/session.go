@@ -31,6 +31,15 @@ type Options struct {
 	ConfigDir      string // 隔離帳戶的設定資料夾（CLAUDE_CONFIG_DIR）；空＝預設帳戶
 	AppendSystem   string
 	Env            []string // 另外加的環境變數（KEY=VALUE）
+
+	// 回溯：從這則 assistant（uuid）之後分支出新的 session（--resume-session-at 那則 --fork-session）；只在 Resume 時有效
+	ResumeAt string
+	// 延伸出來的對話：以逐字稿副本 --resume <副本> --fork-session --session-id <SessionID> 分支
+	ResumeTranscript string
+	ForkSession      bool
+	// 自訂主代理（--agent）與輸出風格（--settings 的 outputStyle）；空＝預設
+	Agent       string
+	OutputStyle string
 }
 
 // DisallowedTools：app 自己有介面或不適合在 -p 模式用的工具（同 C# 版）
@@ -50,16 +59,43 @@ func Args(o Options) []string {
 		"--allow-dangerously-skip-permissions",
 	}
 	if o.Resume {
-		args = append(args, "--resume", o.SessionID)
+		if o.ResumeTranscript != "" {
+			args = append(args, "--resume", o.ResumeTranscript)
+		} else {
+			args = append(args, "--resume", o.SessionID)
+		}
 	} else {
+		args = append(args, "--session-id", o.SessionID)
+	}
+	// 回溯：實測要給前一輪最後一則 assistant 的 uuid——給使用者訊息的 uuid 會連那則一起留著、代理接著回答它
+	resumeAt := o.Resume && o.ResumeAt != ""
+	if resumeAt {
+		args = append(args, "--resume-session-at", o.ResumeAt, "--fork-session")
+	}
+	// 延伸出來的對話：分支的 id 事先決定（之後照常以它續接）
+	if o.Resume && o.ForkSession && o.ResumeTranscript != "" {
+		if !resumeAt {
+			args = append(args, "--fork-session")
+		}
 		args = append(args, "--session-id", o.SessionID)
 	}
 	if o.Model != "" {
 		args = append(args, "--model", o.Model)
 	}
+	if o.Agent != "" {
+		args = append(args, "--agent", o.Agent)
+	}
+	// --settings 只帶一個（強度的環境變數與輸出風格併在同一份 JSON）
+	flagSettings := map[string]any{}
 	if o.Effort != "" {
 		args = append(args, "--effort", o.Effort)
-		b, _ := json.Marshal(map[string]any{"env": map[string]string{"CLAUDE_CODE_EFFORT_LEVEL": o.Effort}})
+		flagSettings["env"] = map[string]string{"CLAUDE_CODE_EFFORT_LEVEL": o.Effort}
+	}
+	if o.OutputStyle != "" {
+		flagSettings["outputStyle"] = o.OutputStyle
+	}
+	if len(flagSettings) > 0 {
+		b, _ := json.Marshal(flagSettings)
 		args = append(args, "--settings", string(b))
 	}
 	if len(DisallowedTools) > 0 {
@@ -153,6 +189,8 @@ func buildEnv(o Options) []string {
 		env = append(env, "CLAUDE_CONFIG_DIR="+o.ConfigDir)
 	}
 	env = append(env, "DISABLE_AUTOUPDATER=1")
+	// 檔案檢查點（回溯的 rewind_files 要它；沒開時回 canRewind false「File rewinding is not enabled.」）
+	env = append(env, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1")
 	return append(env, o.Env...)
 }
 
