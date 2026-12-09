@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -171,10 +172,65 @@ func (s *session) recentAuth(now time.Time) bool {
 	return s.row.LastUvAt > 0 && now.Sub(time.UnixMilli(s.row.LastUvAt)) < recentAuthWindow
 }
 
+// trustedProxyNets：來自這些位址的連線才採信 X-Forwarded-For（Config.TrustedProxies；沒設就不信任）
+var trustedProxyNets atomic.Pointer[[]*net.IPNet]
+
+func parseTrustedProxies(list []string) ([]*net.IPNet, error) {
+	var nets []*net.IPNet
+	for _, s := range list {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if !strings.Contains(s, "/") {
+			ip := net.ParseIP(s)
+			if ip == nil {
+				return nil, fmt.Errorf("trustedProxies 不是 IP 或 CIDR：%q", s)
+			}
+			bits := 128
+			if ip.To4() != nil {
+				bits = 32
+			}
+			nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+			continue
+		}
+		_, n, err := net.ParseCIDR(s)
+		if err != nil {
+			return nil, fmt.Errorf("trustedProxies 不是 IP 或 CIDR：%q", s)
+		}
+		nets = append(nets, n)
+	}
+	return nets, nil
+}
+
+func fromTrustedProxy(host string) bool {
+	nets := trustedProxyNets.Load()
+	if nets == nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	for _, n := range *nets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// clientIP：連線的來源位址；來自受信任的反向代理時改用它覆寫的 X-Forwarded-For（取最後一個）
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
+	}
+	if fromTrustedProxy(host) {
+		parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+		if ip := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); ip != nil {
+			return ip.String()
+		}
 	}
 	return host
 }
