@@ -420,16 +420,6 @@ internal sealed class AccountManager : IDisposable
     /// 帳戶清單遺失或損毀時，從 accounts\{id}\claude、accounts\{id}\codex 資料夾找回 app 建立過的隔離帳戶
     /// （登入憑證還在資料夾裡，只是名稱與顏色要重設）；已移除、留有待刪標記的資料夾不算
     /// </summary>
-    /// <summary>還原的帳戶用第二順位的顏色，和本機預設帳戶區分（macOS 的 agy 也有隔離帳戶）</summary>
-    internal static string RecoveredColor(AgentProvider provider) => provider switch
-    {
-        AgentProvider.Claude => "#E5A04B",
-        AgentProvider.Codex => "#4FA3F7",
-        AgentProvider.Antigravity => "#C678DD",
-        AgentProvider.Grok => "#3FB950",
-        _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, null),
-    };
-
     internal static List<AgentAccount> RecoverIsolatedAccounts()
     {
         var result = new List<AgentAccount>();
@@ -442,7 +432,7 @@ internal sealed class AccountManager : IDisposable
                 var id = Path.GetFileName(dir);
                 if (!IsAccountFolderName(id) || File.Exists(dir + PendingDeleteSuffix))
                     continue;
-                foreach (var provider in AgentProviders.All.Where(p => AccountRules.SupportsIsolatedAccounts(p)))
+                foreach (var provider in AgentProviders.All.Where(AccountRules.SupportsIsolatedAccounts))
                 {
                     var config = Path.Combine(dir, IsolatedFolderName(provider));
                     if (!Directory.Exists(config))
@@ -453,7 +443,13 @@ internal sealed class AccountManager : IDisposable
                         Provider = provider,
                         Label = $"{AccountRules.ProviderName(provider)} 帳戶（還原 {id[..6]}）",
                         // 還原的帳戶用第二順位的顏色，和本機預設帳戶區分
-                        Color = RecoveredColor(provider),
+                        Color = provider switch
+                        {
+                            AgentProvider.Claude => "#E5A04B",
+                            AgentProvider.Codex => "#4FA3F7",
+                            AgentProvider.Grok => "#3FB950",
+                            _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, null),
+                        },
                         ConfigDirectory = config,
                     });
                     break;
@@ -473,7 +469,6 @@ internal sealed class AccountManager : IDisposable
         AgentProvider.Claude => "claude",
         AgentProvider.Codex => "codex",
         AgentProvider.Grok => "grok",
-        AgentProvider.Antigravity => AntigravityHomeRules.FolderName,
         _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "這種代理沒有隔離帳戶"),
     };
 
@@ -481,14 +476,10 @@ internal sealed class AccountManager : IDisposable
     /// 隔離帳戶的資料夾要先放好的設定：Grok 的 config.toml 標記「Claude 設定已匯入過」，grok 才不會讀使用者的 ~/.claude
     /// （新增時、每次啟動時檢查，還原的資料夾也補上）
     /// </summary>
-    internal static void PrepareIsolatedFolder(AgentAccount account)
+    private static void PrepareIsolatedFolder(AgentAccount account)
     {
-        // 使用者原有的資料夾（AddExisting）不動：config.toml 是他自己的
-        if (account.Provider == AgentProvider.Grok && !account.IsSystemDefault && !account.ExistingFolder && !string.IsNullOrWhiteSpace(account.ConfigDirectory))
+        if (account.Provider == AgentProvider.Grok && !account.IsSystemDefault && !string.IsNullOrWhiteSpace(account.ConfigDirectory))
             GrokAcpRules.EnsureIsolatedHome(account.ConfigDirectory);
-        // macOS 的 agy 隔離帳戶：家裡的鑰匙圈、連結、shell 小腳本（每次跑 agy 前也會整理）
-        if (AntigravityHomeRules.IsShadowed(account))
-            AntigravityHome.Prepare(account.ConfigDirectory!);
     }
 
     /// <summary>app 建立的帳戶資料夾名稱（帳戶 Id：32 碼十六進位）</summary>
@@ -602,96 +593,6 @@ internal sealed class AccountManager : IDisposable
         return account;
     }
 
-    /// <summary>
-    /// 把一個現有的設定資料夾加成帳戶（例如終端機以 CLAUDE_CONFIG_DIR=~/.claude-work 用的那個）：資料夾原封不動——登入、Skills、外掛、記憶、
-    /// CLI 對話紀錄都是它原本的，和在終端機用同一份。app 不建立、不搬動，移除帳戶時也不刪；不共用預設帳戶的設定（AgentAccount.ExistingFolder）。
-    /// 檢查不過（ExistingFolderRules.Check）丟 InvalidOperationException（訊息給使用者看）。加入後只檢查登入狀態：通常早就登入了，
-    /// 沒登入的由使用者自己在帳戶卡按登入
-    /// </summary>
-    public AgentAccount AddExisting(AgentProvider provider, string? label, string? color, string? directory)
-    {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var folder = ExistingFolderRules.Clean(directory, home);
-        var check = ExistingFolderRules.Check(provider, folder, Directory.Exists, DefaultDirectories(provider, home), UsedDirectories(provider),
-            ForbiddenDirectories(provider, home), dir => LooksLikeConfigFolder(provider, dir));
-        if (check != ExistingFolderCheck.Ok)
-            throw new InvalidOperationException(ExistingFolderRules.Describe(check, provider, folder));
-
-        var name = label?.Trim();
-        var account = new AgentAccount
-        {
-            Provider = provider,
-            Label = string.IsNullOrEmpty(name) ? ExistingFolderRules.DefaultLabel(provider, folder!, accounts) : name.Length <= 40 ? name : name[..40],
-            Color = AccountRules.NormalizeColor(color) ?? AccountRules.DefaultColor(provider, accounts),
-            ConfigDirectory = folder,
-            ExistingFolder = true,
-            ShareCustomizations = false,
-        };
-        accounts.Add(account);
-        Save();
-        SetStatus(account, AccountStatus.Checking, null);
-        Watch(account);
-        RaiseChanged();
-        _ = RefreshAsync(account.Id, includeStatus: true);
-        return account;
-    }
-
-    /// <summary>
-    /// 使用者資料夾底下可以直接加成帳戶的設定資料夾（新增帳戶對話框列出來；ExistingFolderRules.Find）。讀不到使用者資料夾就當作沒有
-    /// </summary>
-    public IReadOnlyList<string> FindExistingFolders(AgentProvider provider)
-    {
-        if (!ExistingFolderRules.Supported(provider))
-            return Array.Empty<string>();
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        try
-        {
-            if (!Directory.Exists(home))
-                return Array.Empty<string>();
-            return ExistingFolderRules.Find(provider, Directory.EnumerateDirectories(home).ToList(), path => File.Exists(path) || Directory.Exists(path),
-                DefaultDirectories(provider, home), UsedDirectories(provider));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return Array.Empty<string>();
-        }
-    }
-
-    /// <summary>「本機預設」帳戶用的資料夾：CLI 自己的預設位置，以及這次啟動實際用的（繼承的 CLAUDE_CONFIG_DIR／CODEX_HOME／GROK_HOME）</summary>
-    private static string[] DefaultDirectories(AgentProvider provider, string home)
-        => new[] { ExistingFolderRules.BuiltInDirectory(provider, home), AccountRules.ResolveConfigDirectory(new AgentAccount { Provider = provider }) };
-
-    /// <summary>
-    /// 一看就不該拿來當設定資料夾的地方：使用者資料夾本身、app 自己的資料夾、別種 CLI 的設定資料夾（它自己的預設位置與這次啟動實際用的）
-    /// </summary>
-    private static List<string> ForbiddenDirectories(AgentProvider provider, string home)
-    {
-        var result = new List<string> { home, AppPaths.Root };
-        foreach (var other in AgentProviders.All.Where(p => p != provider))
-            result.AddRange(DefaultDirectories(other, home));
-        return result;
-    }
-
-    /// <summary>
-    /// 資料夾裡有這種 CLI 用過的痕跡，或是空的（空的可以當成新的設定資料夾）。讀不到內容當成不是：寧可請使用者確認路徑，也不要把 CLI 的東西寫進不相干的資料夾
-    /// </summary>
-    private static bool LooksLikeConfigFolder(AgentProvider provider, string directory)
-    {
-        try
-        {
-            return ExistingFolderRules.HasMarker(provider, directory, path => File.Exists(path) || Directory.Exists(path))
-                   || !Directory.EnumerateFileSystemEntries(directory).Any();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>清單裡這種 CLI 的帳戶實際用的資料夾</summary>
-    private IEnumerable<string> UsedDirectories(AgentProvider provider)
-        => accounts.Where(a => a.Provider == provider).Select(AccountRules.ResolveConfigDirectory).ToList();
-
     public void Update(string id, string? label, string? color, bool? safeMode, bool? shareCustomizations = null)
     {
         var account = Find(id);
@@ -703,8 +604,7 @@ internal sealed class AccountManager : IDisposable
             account.Color = c;
         if (safeMode.HasValue && AccountRules.SupportsSafeMode(account.Provider))
             account.SafeMode = safeMode.Value;
-        // 使用者原有的資料夾（AddExisting）不共用：ShareCustomizations 維持 false
-        if (shareCustomizations.HasValue && !account.IsSystemDefault && !account.ExistingFolder && AccountRules.SupportsSharedCustomizations(account.Provider)
+        if (shareCustomizations.HasValue && !account.IsSystemDefault && AccountRules.SupportsSharedCustomizations(account.Provider)
             && account.ShareCustomizations != shareCustomizations.Value)
         {
             account.ShareCustomizations = shareCustomizations.Value;
@@ -904,8 +804,7 @@ internal sealed class AccountManager : IDisposable
     /// </summary>
     internal static string? GetDeletableAccountRoot(AgentAccount account)
     {
-        // 使用者原有的資料夾（AddExisting）絕不刪
-        if (account.IsSystemDefault || account.ExistingFolder)
+        if (account.IsSystemDefault)
             return null;
         try
         {
@@ -927,12 +826,7 @@ internal sealed class AccountManager : IDisposable
     /// 刪除帳戶資料夾：Claude 外掛市集是 git clone，含唯讀的物件檔，一併清掉唯讀屬性再刪（DirectoryRemover，不跟進連結）；
     /// 被占用時（剛結束的 CLI 程序還沒放開檔案）每 500 毫秒重試，最多約 5 秒
     /// </summary>
-    private static bool TryDeleteDirectory(string path)
-    {
-        // macOS 的 agy 帳戶：家裡的連結指向真正的家，先拿掉連結本身再刪資料夾
-        AntigravityHome.RemoveLinks(path);
-        return DirectoryRemover.TryDelete(path, attempts: 10, retryDelayMs: 500);
-    }
+    private static bool TryDeleteDirectory(string path) => DirectoryRemover.TryDelete(path, attempts: 10, retryDelayMs: 500);
 
     private static void TryDeleteFile(string path)
     {
@@ -1763,8 +1657,7 @@ internal sealed class AccountManager : IDisposable
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // 沒有憑證檔：macOS 的憑證在鑰匙圈（沒有檔案的修改時間，內容有沒有變看大小與 expiresAt）；Windows 沒有另一個來源，照舊是 Missing
-            return ClaudeCredentialStore.ReadFallback(file) is { } json ? new ClaudeCredentialInfo(true, json.Length, default, json) : ClaudeCredentialInfo.Missing;
+            return ClaudeCredentialInfo.Missing;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

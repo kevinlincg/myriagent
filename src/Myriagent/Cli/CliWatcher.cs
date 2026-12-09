@@ -118,9 +118,6 @@ internal sealed class CliWatcher : IDisposable
     private readonly CliInstallInspector inspector;
     private readonly Dictionary<AgentProvider, ProviderState> states = new();
     private readonly Queue<CliWatchSignal> pending = new();
-
-    /// <summary>看過的「執行中的 Claude 鎖自己那一版」的鎖檔（完整路徑）：它被刪掉時不當成安裝的事件（事件在 watcher 的執行緒來，所以用併行集合）</summary>
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> runningLocks = new(StringComparer.OrdinalIgnoreCase);
     private System.Threading.Timer? pollTimer;
     private int draining;
     private int polling;
@@ -362,28 +359,11 @@ internal sealed class CliWatcher : IDisposable
         if (CliInstallStabilityRules.ClassifyEvent(target.Target, e.ChangeType, e.Name, oldName) is not { } ev)
             return;
         var pid = ev.UpdaterProcessId;
-        if (target.Target.Area == CliWatchArea.ClaudeLocks && e.Name != null)
+        // 版本鎖的 PID 在 JSON 裡：建立或改寫時讀一下（小檔，FileShare.ReadWrite|Delete）
+        if (pid == null && target.Target.Area == CliWatchArea.ClaudeLocks && e.ChangeType != WatcherChangeTypes.Deleted && e.Name != null)
         {
-            var path = Path.Combine(target.Target.Directory, e.Name);
-            if (e.ChangeType == WatcherChangeTypes.Deleted)
-            {
-                // 執行中的 Claude 結束時放開自己那一版的鎖：不是安裝結束
-                if (runningLocks.TryRemove(path, out _))
-                    return;
-            }
-            else
-            {
-                // 版本鎖的 PID 在 JSON 裡：建立或改寫時讀一下（小檔，FileShare.ReadWrite|Delete）
-                var json = CliBinaryIdentityRules.ReadSharedText(path, 64 * 1024);
-                var installLock = CliInstallStabilityRules.ParseLock(e.Name, false, json, DateTime.UtcNow);
-                // 執行中的 Claude 鎖自己那一版（macOS／Linux，見 IsRunningVersionLock）：不是安裝，記下來，它結束時刪鎖也不算
-                if (CliInstallStabilityRules.IsRunningVersionLock(installLock))
-                {
-                    runningLocks[path] = true;
-                    return;
-                }
-                pid ??= installLock.ProcessId;
-            }
+            var json = CliBinaryIdentityRules.ReadSharedText(Path.Combine(target.Target.Directory, e.Name), 64 * 1024);
+            pid = CliInstallStabilityRules.ParseLock(e.Name, false, json, DateTime.UtcNow).ProcessId;
         }
         RecordActivity(state, CliWatchTrigger.FileEvent, pid, ev.Description);
     }
@@ -1085,8 +1065,12 @@ internal sealed class CliInstallInspector
 /// 查其他程序（不用 WMI：大量 Win32_Process 查詢曾把 WmiPrvSE 打到 400% CPU）：Process.GetProcesses（NtQuerySystemInformation）、
 /// QueryFullProcessImageName、NtQueryInformationProcess(ProcessCommandLineInformation)。只在 CliWatcher 安靜後的檢查時呼叫
 /// </summary>
-internal static partial class CliProcessQueries
+internal static class CliProcessQueries
 {
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const int ProcessCommandLineInformation = 60;
+    private const int MaxCommandLineBytes = 1 << 20;
+
     /// <summary>程序的建立時間與執行檔路徑；已結束、不存在、打不開回 null</summary>
     public static CliProcessInfo? TryGetProcessInfo(int processId)
     {
@@ -1120,4 +1104,41 @@ internal static partial class CliProcessQueries
         }
         return result;
     }
+
+    /// <summary>程序的命令列（NtQueryInformationProcess 的 ProcessCommandLineInformation，Windows 8.1 起；只要 PROCESS_QUERY_LIMITED_INFORMATION）</summary>
+    internal static string? TryGetCommandLine(int processId)
+    {
+        using var handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)processId);
+        if (handle.IsInvalid)
+            return null;
+        NtQueryInformationProcess(handle, ProcessCommandLineInformation, IntPtr.Zero, 0, out var length);
+        if (length <= 0 || length > MaxCommandLineBytes)
+            return null;
+        var buffer = Marshal.AllocHGlobal(length);
+        try
+        {
+            if (NtQueryInformationProcess(handle, ProcessCommandLineInformation, buffer, length, out _) < 0)
+                return null;
+            var text = Marshal.PtrToStructure<UNICODE_STRING>(buffer);
+            return text.Buffer == IntPtr.Zero ? string.Empty : Marshal.PtrToStringUni(text.Buffer, text.Length / 2);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UNICODE_STRING
+    {
+        public ushort Length;
+        public ushort MaximumLength;
+        public IntPtr Buffer;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern SafeProcessHandle OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(SafeProcessHandle processHandle, int processInformationClass, IntPtr processInformation, int processInformationLength, out int returnLength);
 }

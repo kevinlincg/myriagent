@@ -116,9 +116,6 @@ internal static class GitStatusRules
         {
             var full = Path.GetFullPath(folder!);
             var trimmed = full.TrimEnd('\\', '/');
-            // macOS：根目錄是「/」，短的資料夾名稱（/a）不是磁碟代號
-            if (full.StartsWith('/'))
-                return trimmed.Length == 0 ? "/" : trimmed;
             return trimmed.Length <= 2 ? trimmed + "\\" : trimmed;
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
@@ -133,10 +130,7 @@ internal static class GitStatusRules
     /// </summary>
     public static string RepoKey(GitRepoStatus status)
     {
-        var path = status.CommonDir ?? status.Root;
-        var trimmed = path.TrimEnd('\\', '/');
-        if (path.StartsWith('/'))
-            return trimmed.Length == 0 ? "/" : trimmed;
+        var trimmed = (status.CommonDir ?? status.Root).TrimEnd('\\', '/');
         return trimmed.Length <= 2 ? trimmed + "\\" : trimmed;
     }
 
@@ -150,12 +144,12 @@ internal static class GitStatusRules
     /// <summary>在 PATH 找 git.exe（只認完整路徑的項目：不從目前資料夾找），找不到再試常見的安裝位置</summary>
     public static string? FindGit(string? pathVariable, IEnumerable<string> fallbacks, Func<string, bool> fileExists)
     {
-        foreach (var entry in (pathVariable ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var entry in (pathVariable ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var dir = entry.Trim('"');
             if (dir.Length == 0 || !Path.IsPathFullyQualified(dir) || dir.StartsWith(@"\\", StringComparison.Ordinal))
                 continue;
-            var candidate = Path.Combine(dir, Core.PlatformFiles.Exe("git"));
+            var candidate = Path.Combine(dir, "git.exe");
             if (fileExists(candidate))
                 return candidate;
         }
