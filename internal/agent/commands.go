@@ -68,7 +68,7 @@ func (h *Hub) handle(v *View, msg map[string]any) {
 		delete(v.open, id)
 		delete(v.visible, id)
 		if c != nil && c.Meta.IsDraft && !h.openElsewhere(id, nil) {
-			delete(h.convs, id)
+			h.discardDraft(c)
 		}
 	case "loadOlder":
 		if c != nil {
