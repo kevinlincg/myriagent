@@ -277,6 +277,7 @@ func (h *Hub) finishFork(v *View, paneID any, forkID string, meta ConvMeta, work
 	}
 	fm.Agent, fm.OutputStyle = meta.Agent, meta.OutputStyle
 	fm.ForkedFrom, fm.ForkedFromTitle = meta.ID, meta.Title
+	fm.SessionID = newUUID() // 還沒建立 CLI 對話：先備一個新的 session id（Codex／Grok 第一輪後會換成實際的）
 	switch {
 	case grokFork != "":
 		fm.SessionID, fm.SessionStarted = grokFork, true
