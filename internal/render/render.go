@@ -19,6 +19,9 @@ var md = goldmark.New(
 
 // Markdown 轉 HTML（失敗時退回純文字）
 func Markdown(src string) string {
+	if Default.LinkURL != nil || Default.ImageURL != nil {
+		return MarkdownWith(src, Default)
+	}
 	var buf bytes.Buffer
 	if err := md.Convert([]byte(src), &buf); err != nil {
 		return Text(src)

@@ -547,12 +547,27 @@ func (h *Hub) setConversationDefault(provider, key string, value any) {
 	h.broadcast(map[string]any{"type": "settings", "settings": h.settingsView()})
 }
 
-// serveMedia：對話裡的圖片與影片（/media?path=…）
+// serveMedia：對話裡的圖片與影片（/media?path=…）。只提供畫面上登記過的本機檔案、白名單格式（同 C# 的 AgentWebView.ServeMedia；mediaallow.go），
+// 帶 Range 標頭時回 206（http.ServeContent）
 func (h *Hub) serveMedia(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("path")
-	if p == "" || !filepath.IsAbs(p) {
+	ct := mediaContentType(p)
+	if p == "" || ct == "" || !isLocalPath(p) || !isMediaAllowed(p) {
 		http.NotFound(w, r)
 		return
 	}
-	http.ServeFile(w, r, p)
+	f, err := os.Open(p)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || fi.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeContent(w, r, "", fi.ModTime(), f)
 }

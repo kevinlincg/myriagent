@@ -35,9 +35,9 @@ func init() {
 }
 
 // mediaURL：本機檔案在介面伺服器上的網址（/media?path=…）
-// 產生網址的同時登記「畫面上出現過」的檔案（saveFile、copyMedia 只收登記過的，clipsave.go）
+// 產生網址的同時登記「畫面上出現過」的檔案（/media、/thumb、saveFile、copyMedia 只收登記過的，mediaallow.go、clipsave.go）
 func mediaURL(p string) string {
-	allowSavePath(p)
+	allowMediaPath(p)
 	return "/media?path=" + url.QueryEscape(p)
 }
 
@@ -65,9 +65,9 @@ func (h *Hub) listFiles(v *View, c *Conv, requestID any, p string) {
 			if isDisplayableMedia(e.Path) {
 				u := mediaURL(e.Path)
 				e.URL = &u
-				// 縮圖：可直接顯示的圖片用原圖（網址帶修改時間與大小，檔案一變網址就變）；影片的縮圖還沒有（之後接上縮圖服務）
+				// 縮圖：/thumb 240（網址帶修改時間與大小，檔案一變網址就變，工作資料夾的檔案可能被代理覆寫）；影片的縮圖還沒有
 				if e.Kind == "image" {
-					t := u + "&v=" + strconv.FormatInt(e.Modified, 10) + "-" + strconv.FormatInt(derefSize(e.Size), 10)
+					t := thumbURL(e.Path, browserThumbSize, strconv.FormatInt(e.Modified, 10)+"-"+strconv.FormatInt(derefSize(e.Size), 10))
 					e.ThumbURL = &t
 				}
 			}
@@ -80,6 +80,8 @@ func (h *Hub) listFiles(v *View, c *Conv, requestID any, p string) {
 		})
 	}()
 }
+
+const browserThumbSize = 240
 
 func derefSize(p *int64) int64 {
 	if p == nil {
