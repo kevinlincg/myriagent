@@ -116,7 +116,12 @@ func TestSendRejectedWhileVoiceBusy(t *testing.T) {
 	if n != 0 || !draft {
 		t.Fatalf("被拒的送出不能改變對話：items=%d draft=%v", n, draft)
 	}
+	// 辨識完後正常送出；等它做完再結束，背景工作不能還在寫測試的暫存資料夾
 	close(f.gate)
+	tv.wait("辨識完的訊息送出", func(m map[string]any) bool {
+		x := itemOf(m)
+		return x != nil && x["kind"] == "Assistant" && x["status"] == "Done"
+	})
 }
 
 func TestQueueWireText(t *testing.T) {
