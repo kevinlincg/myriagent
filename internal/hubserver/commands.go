@@ -77,6 +77,9 @@ func (g *gateway) handleCmd(bc *browserConn, cid string, cmd map[string]any) cmd
 	case "deviceRename":
 		return g.deviceRename(bc, str("deviceId"), str("name"))
 	}
+	if f := browserCmds[name]; f != nil {
+		return f(g, bc, cid, cmd)
+	}
 	if _, ok := syncproto.LookupCommand(name); ok && name != "conversationCreate" {
 		if cid == "" {
 			return cmdResult{Error: "invalid"}
@@ -406,6 +409,13 @@ func (g *gateway) commandOutput(deviceID string, o syncproto.CommandOutput) {
 	typ, _ := msg["type"].(string)
 	if !syncproto.OutputAllowed(p.name, typ) {
 		return
+	}
+	if rw := outputRewriters[p.name]; rw != nil {
+		var keep bool
+		if msg, keep = rw(g, deviceID, msg); !keep {
+			return
+		}
+		typ, _ = msg["type"].(string)
 	}
 	if local, ok := msg["conversationId"].(string); ok {
 		if p.draftID != "" {

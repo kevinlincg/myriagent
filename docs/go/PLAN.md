@@ -25,6 +25,20 @@ Mac 另有一層很薄的視窗程式（WKWebView 開 agent 的網址）；Linux
   - 中樞建好後要跑的背景工作：`registerStartHook(func(h *Hub) {...})`
   - 一種代理 CLI：實作 `Provider`（`provider.go`），`registerProvider("Codex", codexProvider{})`；
     程序狀態放 `c.proc`（自己的型別），不要在 `Conv` 加一堆欄位
+- **同步與 hub 的擴充點（第二波；一律在自己檔案的 `init()` 登記，不改共用檔案，登記表執行期唯讀）**
+  （Go 的同步線路是自己的 call/msg 通道，不是 C# 的 SignalR／outbox；C# 檔案只當行為規格）：
+  - `internal/syncproto`：指令型錄寫在自己的 `catalog_<套件>.go`（`RegisterCommand(name, spec)`，或 `init()` 直接寫 `catalog`）；
+    欄位種類 `fBool／fDeviceID／fRequestID／fUploads／fLogicalAccount／fTextN／fEnumOpt／fCustom`（新種類只加在 iota 最後面）；
+    `RegisterOutputs(cmd, types...)` 登記 CommandOutput 允許的 message.type；`RegisterFeature("xfer1")` 登記功能旗標（Hello 兩邊都帶，`Features()` 取）。
+  - `internal/agent`（`seams.go`）：`registerSyncMsg`（hub→電腦的 msg）、`registerSyncOnline`（連上後的初始上傳）、
+    `registerRemoteExec`（RouteDevice 指令自己的執行者，不要求 accountId、不走 `h.handle`）、`registerWireItemHook`（上傳項目改寫）、
+    `registerPublishFilter`（對話同步政策：不送／只送中繼資料）、`syncLogicalIDOf`（本機帳戶→邏輯帳戶 id）、
+    `registerDeleteHook`（刪對話前，回 true＝自己處理資料夾）、`registerCommandInterceptor`（網頁指令分派前攔截）。
+  - `internal/hubserver`（`seams.go`）：`registerBrowserCmd`、`registerDeviceCall`、`registerRoute`、`registerSchema`、`registerBrowserInit`、
+    `registerProvenHook`／`registerGoneHook`、`registerGatewayTick`、`registerOutputRewriter`；持鎖情況寫在各函式的註解。
+  - **資料庫結構**：只用 `registerSchema` 加 `CREATE … IF NOT EXISTS`；`schemaVersion` 在第二波只由 W2-0 改成 2 一次，其他套件不要動。
+  - **側存檔而不是加欄位**：帳戶連結放 `sync/account-links.json`、對話政策放 `sync/policies.json`，不要往 `Account`／`Meta` 加欄位。
+  - **整合測試**：每個套件自己的 `*_e2e_test.go`，重用 `sync_e2e_helpers_test.go`（`newOwner`、`pairAgent`、`browser.cmd/wait`），不要往 `TestSyncEndToEnd` 後面加。
 - 送給網頁的資料形狀在 `types.go`（照 web-protocol 第三節）；缺的欄位補在那裡。
 - 文字一律繁體中文（註解、給使用者看的訊息），風格同既有的 C#／Go 檔案。
 - **測試**：每個功能都要有測試。CLI 用「假 CLI」測：測試執行檔在 `MYRIAGENT_FAKE_CLI=<名稱>` 時扮演那個 CLI

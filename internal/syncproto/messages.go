@@ -1,6 +1,9 @@
 package syncproto
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"sync"
+)
 
 // 裝置通道（wss://伺服器/ws/v1/device，Authorization: Bearer chd_…）的方法與訊息形狀。
 // 連上之後第一個呼叫一定是 Hello，Prove 成功之前伺服器拒絕其他方法（not_proven）。
@@ -161,14 +164,55 @@ const (
 	CodeUnsupported = "unsupported"
 )
 
+var (
+	outputsMu sync.RWMutex
+	outputs   = map[string]map[string]bool{"send": {"sendRejected": true}, "conversationCreate": {"sendRejected": true}}
+)
+
+// RegisterOutputs：登記某個指令的 CommandOutput 允許回哪些 message.type（toast 一律允許）；在 init() 裡呼叫，可重複登記（累加）
+func RegisterOutputs(cmd string, types ...string) {
+	outputsMu.Lock()
+	defer outputsMu.Unlock()
+	m := outputs[cmd]
+	if m == nil {
+		m = map[string]bool{}
+		outputs[cmd] = m
+	}
+	for _, t := range types {
+		m[t] = true
+	}
+}
+
 // OutputAllowed：CommandOutput 的 message.type 白名單（另外都可以回 toast）
 func OutputAllowed(cmd, msgType string) bool {
 	if msgType == "toast" {
 		return true
 	}
-	switch cmd {
-	case "send", "conversationCreate":
-		return msgType == "sendRejected"
+	outputsMu.RLock()
+	defer outputsMu.RUnlock()
+	return outputs[cmd][msgType]
+}
+
+var (
+	featuresMu sync.RWMutex
+	features   = []string{FeatureConv, FeatureCmd}
+)
+
+// RegisterFeature：登記一個功能旗標（例如 "xfer1"），電腦的 Hello 與伺服器的 HelloResponse 都會帶；在 init() 裡呼叫，重複登記無效
+func RegisterFeature(name string) {
+	featuresMu.Lock()
+	defer featuresMu.Unlock()
+	for _, f := range features {
+		if f == name {
+			return
+		}
 	}
-	return false
+	features = append(features, name)
+}
+
+// Features 回目前登記的所有功能旗標（複本，順序＝登記順序）
+func Features() []string {
+	featuresMu.RLock()
+	defer featuresMu.RUnlock()
+	return append([]string(nil), features...)
 }

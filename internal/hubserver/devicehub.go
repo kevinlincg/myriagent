@@ -137,6 +137,9 @@ func (c *deviceConn) HandleCall(ctx context.Context, method string, data json.Ra
 	if !c.proven {
 		return nil, syncproto.CodeError("not_proven")
 	}
+	if f := deviceCalls[method]; f != nil {
+		return f(c.g, c, data)
+	}
 	switch method {
 	case syncproto.MManifest:
 		return c.g.manifest(c.id)
@@ -216,7 +219,7 @@ func (c *deviceConn) onHello(data json.RawMessage) (any, error) {
 	c.observed = h.ObservedSpkiSHA256
 	c.hubK = c.s.id.SPKI()
 	return syncproto.HelloResponse{ServerTime: now, NonceS: c.nonceS, HubSig: c.s.id.Sign(syncproto.HubHelloPayload(c.id, h.NonceD, c.nonceS, c.observed, now)),
-		HubIdentitySpki: c.hubK, Rotation: c.s.id.Rotation(), Features: []string{syncproto.FeatureConv, syncproto.FeatureCmd},
+		HubIdentitySpki: c.hubK, Rotation: c.s.id.Rotation(), Features: syncproto.Features(),
 		ServerOrigin: c.s.cfg.PublicOrigin}, nil
 }
 
@@ -276,6 +279,9 @@ func (g *gateway) deviceProven(c *deviceConn) {
 	g.markAccounts()
 	g.markList()
 	g.refreshOpenHeaders(c.id)
+	for _, f := range provenHooks {
+		f(g, c)
+	}
 }
 
 func (g *gateway) deviceGone(c *deviceConn) {
@@ -292,6 +298,9 @@ func (g *gateway) deviceGone(c *deviceConn) {
 	g.markAccounts()
 	g.markList()
 	g.refreshOpenHeaders(c.id)
+	for _, f := range goneHooks {
+		f(g, c)
+	}
 }
 
 // refreshOpenHeaders：電腦上線、離線時開著它的對話的標頭要重送（執行中、「電腦離線」）

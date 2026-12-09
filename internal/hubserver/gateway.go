@@ -129,6 +129,9 @@ func (g *gateway) loop() {
 		case <-tick.C:
 			g.mu.Lock()
 			g.expireCommands(time.Now())
+			for _, f := range gatewayTicks {
+				f(g, time.Now())
+			}
 			for bc := range g.browsers {
 				if bc.inited && bc.dayChanged(time.Now()) {
 					g.listDirty = true
@@ -481,6 +484,14 @@ func (g *gateway) settingsView() map[string]any {
 }
 
 func (g *gateway) initMsg(bc *browserConn, mode string) map[string]any {
+	m := g.initBase(bc, mode)
+	for k, f := range browserInits {
+		m[k] = f(g, bc)
+	}
+	return m
+}
+
+func (g *gateway) initBase(bc *browserConn, mode string) map[string]any {
 	return map[string]any{
 		"type": "init", "mode": mode, "popoutConversationId": nil,
 		"app":      map[string]any{"version": g.s.cfg.Version, "build": g.s.cfg.Build, "commitAt": nil},

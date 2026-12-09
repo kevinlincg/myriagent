@@ -27,13 +27,38 @@ const (
 	fAnswers                    // {題目 id: [字串…]}
 	fConvID                     // 伺服器上的對話 id
 	fAccount                    // 帳戶 id（伺服器換成目標電腦的本機 id）
+	// 以下是第二波加的欄位種類（新的種類一律加在最後面）
+	fBool           // true／false
+	fDeviceID       // 電腦 id（d_…）
+	fRequestID      // 請求 id（ULID）
+	fUploads        // [{uploadId,name,size,sha256}]（上傳清單）
+	fLogicalAccount // 邏輯帳戶 id（la_…）
+	fTextN          // 有自訂長度上限的字串（field.max，以字元計）
+	fEnumOpt        // 可以是 null 的列舉
+	fCustom         // 自訂檢查（field.validate；v 不是 nil 才會呼叫）
 )
 
 type field struct {
 	kind     fieldKind
 	required bool
 	enum     []string
+	max      int               // fTextN 的字元上限
+	validate func(v any) error // fCustom 的檢查
 }
+
+// 給各套件的 catalog_<套件>.go 組欄位用的小工具
+func reqField(k fieldKind) field         { return field{kind: k, required: true} }
+func optField(k fieldKind) field         { return field{kind: k} }
+func textN(max int, required bool) field { return field{kind: fTextN, required: required, max: max} }
+func enumOpt(required bool, names ...string) field {
+	return field{kind: fEnumOpt, required: required, enum: names}
+}
+func custom(required bool, f func(v any) error) field {
+	return field{kind: fCustom, required: required, validate: f}
+}
+
+// maxUploads 是一個指令最多帶幾個上傳
+const maxUploads = 32
 
 // CommandSpec 是一個遠端指令的路由與形狀
 type CommandSpec struct {
@@ -80,6 +105,18 @@ var catalog = map[string]CommandSpec{
 		"permissionMode": {kind: fEnum, required: true, enum: []string{"Ask", "AcceptEdits", "Plan", "Auto", "FullAccess"}},
 		"model":          {kind: fStringOpt}, "effort": {kind: fStringOpt}, "folder": {kind: fStringOpt}, "title": {kind: fStringOpt},
 		"text": {kind: fText}}},
+}
+
+// RegisterCommand 在 init() 裡登記一個遠端指令進型錄（各套件的 catalog_<套件>.go 也可以直接寫 catalog 這張表）；同名重複登記以後者為準
+func RegisterCommand(name string, spec CommandSpec) { catalog[name] = spec }
+
+// DeviceCommandSpec 組一個最簡單的 RouteDevice 指令的形狀：cmd 加上這些必填字串欄位
+func DeviceCommandSpec(required ...string) CommandSpec {
+	f := map[string]field{"cmd": {kind: fString, required: true}}
+	for _, k := range required {
+		f[k] = field{kind: fString, required: true}
+	}
+	return CommandSpec{Route: RouteDevice, fields: f}
 }
 
 // LookupCommand 回型錄裡的指令（不在型錄的回 false）
@@ -134,7 +171,7 @@ func CheckShape(cmd map[string]any) error {
 			continue
 		}
 		if v == nil {
-			if f.kind == fStringOpt {
+			if f.kind == fStringOpt || f.kind == fEnumOpt {
 				continue
 			}
 			return fmt.Errorf("%s 不能是 null", k)
@@ -167,6 +204,52 @@ func checkField(k string, f field, v any) error {
 		s, ok := v.(string)
 		if !ok || !contains(f.enum, s) {
 			return fmt.Errorf("%s 不是允許的值", k)
+		}
+	case fBool:
+		if _, ok := v.(bool); !ok {
+			return fmt.Errorf("%s 不是布林值", k)
+		}
+	case fDeviceID:
+		if s, ok := v.(string); !ok || !IsDeviceID(s) {
+			return fmt.Errorf("%s 不是電腦 id", k)
+		}
+	case fRequestID:
+		if s, ok := v.(string); !ok || !IsULID(s) {
+			return fmt.Errorf("%s 不是請求 id", k)
+		}
+	case fLogicalAccount:
+		if s, ok := v.(string); !ok || !IsLogicalAccountID(s) {
+			return fmt.Errorf("%s 不是邏輯帳戶 id", k)
+		}
+	case fTextN:
+		s, ok := v.(string)
+		if !ok || utf8.RuneCountInString(s) > f.max {
+			return fmt.Errorf("%s 不是字串或太長", k)
+		}
+	case fEnumOpt:
+		s, ok := v.(string)
+		if !ok || !contains(f.enum, s) {
+			return fmt.Errorf("%s 不是允許的值", k)
+		}
+	case fCustom:
+		if f.validate == nil {
+			return fmt.Errorf("%s 沒有檢查函式", k)
+		}
+		return f.validate(v)
+	case fUploads:
+		arr, ok := v.([]any)
+		if !ok || len(arr) > maxUploads {
+			return fmt.Errorf("%s 不是上傳清單或太多", k)
+		}
+		for _, x := range arr {
+			m, ok := x.(map[string]any)
+			id, _ := m["uploadId"].(string)
+			name, _ := m["name"].(string)
+			size, sok := m["size"].(float64)
+			sha, _ := m["sha256"].(string)
+			if !ok || len(m) != 4 || id == "" || len(id) > 64 || name == "" || utf8.RuneCountInString(name) > 255 || !sok || size < 0 || len(sha) != 64 {
+				return fmt.Errorf("%s 的項目格式不對", k)
+			}
 		}
 	case fAnswers:
 		m, ok := v.(map[string]any)

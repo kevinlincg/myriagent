@@ -17,7 +17,7 @@ func (h *Hub) handle(v *View, msg map[string]any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	defer h.kick()
-	if v.closed {
+	if v.closed || interceptCommand(h, v, msg) {
 		return
 	}
 	id := str(msg, "conversationId")
@@ -342,7 +342,7 @@ func (h *Hub) restartSession(c *Conv) {
 func (h *Hub) deleteConversation(c *Conv) {
 	h.restartSession(c)
 	delete(h.convs, c.Meta.ID)
-	if !c.Meta.IsDraft {
+	if !c.Meta.IsDraft && !runDeleteHooks(h, c) {
 		_ = os.RemoveAll(h.convDir(c.Meta.ID))
 	}
 	for v := range h.views {
