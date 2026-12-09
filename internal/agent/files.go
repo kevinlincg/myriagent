@@ -35,7 +35,11 @@ func init() {
 }
 
 // mediaURL：本機檔案在介面伺服器上的網址（/media?path=…）
-func mediaURL(p string) string { return "/media?path=" + url.QueryEscape(p) }
+// 產生網址的同時登記「畫面上出現過」的檔案（saveFile、copyMedia 只收登記過的，clipsave.go）
+func mediaURL(p string) string {
+	allowSavePath(p)
+	return "/media?path=" + url.QueryEscape(p)
+}
 
 // listFiles（呼叫時持有 h.mu）：在背景列，列完拿鎖回給這個視窗
 func (h *Hub) listFiles(v *View, c *Conv, requestID any, p string) {
