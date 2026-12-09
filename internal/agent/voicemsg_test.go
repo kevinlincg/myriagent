@@ -100,10 +100,8 @@ func TestVoiceMessageSendsTranscript(t *testing.T) {
 	}
 	title, draft := c.Meta.Title, c.Meta.IsDraft
 	h.mu.Unlock()
-	for _, must := range []string{"逐字稿：「幫我 看一下 報表」", "，長 0:12。", rec, "先用一段文字複誦"} {
-		if !strings.Contains(userText, must) {
-			t.Errorf("給代理的文字缺「%s」：%s", must, userText)
-		}
+	if userText != "語音訊息（0:12）" {
+		t.Errorf("畫面上的使用者那則是顯示文字（逐字稿在給代理的文字裡）：%q", userText)
 	}
 	if draft || title != "幫我 看一下 報表" {
 		t.Fatalf("新對話的標題要用逐字稿：%q draft=%v", title, draft)
@@ -149,11 +147,15 @@ func TestVoiceMessageFailureKeepsRecording(t *testing.T) {
 		t.Fatalf("要是錯誤提示：%v", m)
 	}
 	rec := f.calls()[0]
-	if !strings.Contains(m["text"].(string), rec) {
-		t.Fatalf("提示要說錄音存在哪裡：%v", m["text"])
+	if !strings.Contains(m["text"].(string), "錄音已放進輸入區的附件") {
+		t.Fatalf("提示要說錄音放進了輸入區：%v", m["text"])
 	}
 	if _, err := os.Stat(rec); err != nil {
 		t.Fatalf("辨識失敗要留下錄音：%v", err)
+	}
+	atts := tv.waitAttachments(id, 1)
+	if a := atts[0].(map[string]any); a["path"] != rec {
+		t.Fatalf("失敗的錄音要在輸入區的附件：%v", atts)
 	}
 	h.mu.Lock()
 	c := h.convs[id]
@@ -235,20 +237,5 @@ func TestVoiceInitField(t *testing.T) {
 	m := tv.wait("init", func(m map[string]any) bool { return m["type"] == "init" })
 	if m["voiceInput"] != true {
 		t.Fatalf("init 要帶 voiceInput：%v", m["voiceInput"])
-	}
-}
-
-func TestVoiceStorePathNoOverwrite(t *testing.T) {
-	dir := t.TempDir()
-	a := voiceStorePath(dir, "語音訊息_x.weba")
-	_ = os.WriteFile(a, []byte("1"), 0o644)
-	b := voiceStorePath(dir, "語音訊息_x.weba")
-	_ = os.WriteFile(b, []byte("2"), 0o644)
-	c := voiceStorePath(dir, "語音訊息_x.weba")
-	if a == b || b == c || filepath.Base(b) != "語音訊息_x (2).weba" || filepath.Base(c) != "語音訊息_x (3).weba" {
-		t.Fatalf("重名：%s %s %s", a, b, c)
-	}
-	if !voiceIsRecordingName(filepath.Base(b)) {
-		t.Fatal("重名之後仍是語音檔名")
 	}
 }

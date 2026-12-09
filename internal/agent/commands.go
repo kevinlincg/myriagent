@@ -280,12 +280,16 @@ func (h *Hub) send(v *View, c *Conv, text string) {
 			next := c.queue[0]
 			c.queue = c.queue[1:]
 			c.dirtyComp = true
-			h.startTurnWith(c, next.Text, next.atts)
+			h.startTurnShown(c, next.Text, next.shown(), next.atts)
 		}
 		return
 	}
 	if strings.TrimSpace(text) == "/clear" {
 		h.clearConversation(v, c)
+		return
+	}
+	if c.sendBlockedByImport() { // 附件、語音還在處理（attachcmds.go、voicemsg.go）
+		h.rejectSend(v, c, text, "附件還在處理中，請稍候")
 		return
 	}
 	if c.Meta.IsDraft {

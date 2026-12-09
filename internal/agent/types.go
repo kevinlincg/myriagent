@@ -271,6 +271,16 @@ type QueuedMessage struct {
 	Text string `json:"text"`
 	// 排隊時一起取走的附件（輸入區那一份已經清空）；輪到這則時才送出（attachcmds.go）
 	atts []*attachment
+	// 畫面與佇列顯示的文字（語音訊息的「語音訊息（0:12）」）；空＝同 Text
+	display string
+}
+
+// shown：畫面、佇列顯示的文字
+func (q QueuedMessage) shown() string {
+	if q.display != "" {
+		return q.display
+	}
+	return q.Text
 }
 
 type Composer struct {
