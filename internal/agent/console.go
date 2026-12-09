@@ -180,7 +180,13 @@ func manualCommand(file string, args []string, set [][2]string) string {
 // systemConsole：真的開終端機視窗
 type systemConsole struct{}
 
-func (systemConsole) Start(path string, args, env []string, title string) (consoleProc, string, error) {
+func (c systemConsole) Start(path string, args, env []string, title string) (consoleProc, string, error) {
+	home, _ := os.UserHomeDir()
+	return c.StartIn(path, args, env, title, home)
+}
+
+// StartIn：同 Start，指令在 workDir 裡執行（回答使用條款的互動 claude 要在對話的工作資料夾）
+func (systemConsole) StartIn(path string, args, env []string, title, workDir string) (consoleProc, string, error) {
 	before := envMap(os.Environ())
 	after := envMap(env)
 	set, unset := consoleChanges(before, after, credentialVariables())
@@ -192,8 +198,7 @@ func (systemConsole) Start(path string, args, env []string, title string) (conso
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return nil, "", err
 	}
-	home, _ := os.UserHomeDir()
-	if err := os.WriteFile(filepath.Join(folder, consoleRunFile), []byte(consoleRunScript(folder, title, path, args, set, unset, home)), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(folder, consoleRunFile), []byte(consoleRunScript(folder, title, path, args, set, unset, workDir)), 0o700); err != nil {
 		return nil, "", err
 	}
 	watch := filepath.Join(folder, consoleWatchFile)
@@ -219,9 +224,14 @@ func (noConsole) Start(path string, args, env []string, title string) (consolePr
 // directConsole：不開視窗、直接在背景執行（測試用；行為和終端機裡的指令相同：等它結束、結束碼就是指令的）
 type directConsole struct{}
 
-func (directConsole) Start(path string, args, env []string, title string) (consoleProc, string, error) {
+func (c directConsole) Start(path string, args, env []string, title string) (consoleProc, string, error) {
+	return c.StartIn(path, args, env, title, "")
+}
+
+func (directConsole) StartIn(path string, args, env []string, title, workDir string) (consoleProc, string, error) {
 	cmd := exec.Command(path, args...)
 	cmd.Env = env
+	cmd.Dir = workDir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, "", err

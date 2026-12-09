@@ -47,7 +47,7 @@ func (h *Hub) ensureSession(c *Conv) error {
 		Executable: cli.path, WorkDir: wd, SessionID: c.Meta.SessionID, Resume: c.Meta.SessionStarted,
 		Model: model, Effort: effort, PermissionMode: claudePermission(c.Meta.Permission), ConfigDir: a.ConfigDir,
 		AppendSystem: h.instructions(c),
-		Env:          h.agentEnv(c),
+		Env:          append(h.agentEnv(c), claudeStartupFailureVar),
 	}
 	convID := c.Meta.ID
 	var sess *claude.Session
@@ -222,6 +222,7 @@ func (h *Hub) onClaudeMessage(convID string, sess *claude.Session, msg map[strin
 func (h *Hub) onClaudeSystem(c *Conv, msg map[string]any) {
 	switch str(msg, "subtype") {
 	case "init":
+		c.forgetClaudeTerms() // CLI 成功啟動了，不用再回答使用條款
 		if mode := fromClaudePermission(str(msg, "permissionMode")); mode != "" && mode != c.Meta.Permission {
 			c.Meta.Permission = mode
 			c.changed()
@@ -456,7 +457,11 @@ func (h *Hub) onClaudeResult(c *Conv, msg map[string]any) {
 		out := num(usage["output_tokens"])
 		c.Meta.LastTurn = fmt.Sprintf("輸入 %s・輸出 %s tokens", commas(in), commas(out))
 	}
-	if isErr, _ := msg["is_error"].(bool); isErr {
+	if f := claudeStartupFailureOf(msg); f != nil {
+		// 拒絕啟動：已知原因換成中文說明；要先回答使用條款的另外記下來（輸入框上方給處理的入口）
+		c.errorItem(f.message)
+		h.noteClaudeTerms(c, f)
+	} else if isErr, _ := msg["is_error"].(bool); isErr {
 		text := str(msg, "result")
 		if text == "" {
 			text = "這一輪失敗了（" + str(msg, "subtype") + "）"

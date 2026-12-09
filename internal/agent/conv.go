@@ -54,6 +54,8 @@ type Conv struct {
 	toolItems  map[string]*Item
 	// 等使用者回應的 CLI 請求：項目 id → 請求
 	pending map[string]*pendingRequest
+	// terms：要先回答的 Claude 使用條款（claudeterms.go）；只在記憶體
+	terms *claudeTermsState
 
 	dirtyItems  map[string]bool
 	dirtyHeader bool
@@ -266,6 +268,7 @@ func (h *Hub) header(c *Conv) Header {
 	}
 	hd.LastPrompt = c.lastPrompt()
 	hd.Programs = h.headerPrograms(c)
+	hd.ClaudeTerms = h.headerClaudeTerms(c)
 	return hd
 }
 
