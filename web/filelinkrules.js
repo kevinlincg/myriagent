@@ -52,5 +52,7 @@ export function fileRefAction({ name, hub, handheld } = {}) {
 }
 
 export function localMediaUrl(path) {
-  return LOCAL_ORIGIN + '/media?path=' + encodeURIComponent(path);
+  // 用頁面自己的來源：Windows 的 WebView2 頁面就在 myriagent.local；macOS／Linux 的頁面在 agent 的 127.0.0.1，那裡沒有 myriagent.local
+  const origin = typeof location !== 'undefined' && /^https?:$/.test(location.protocol) ? location.origin : LOCAL_ORIGIN;
+  return origin + '/media?path=' + encodeURIComponent(path);
 }
