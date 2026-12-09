@@ -65,6 +65,36 @@ func fakeCodexControl(method string, params map[string]any, reply func(map[strin
 		reply(map[string]any{"authorizationUrl": "https://example.com/codex-auth"})
 	case "config/mcpServer/reload":
 		reply(map[string]any{})
+	case "thread/read":
+		id, _ := params["threadId"].(string)
+		switch id {
+		case histPaginated:
+			reply(map[string]any{"thread": map[string]any{"id": id, "historyMode": "paginated", "name": "歷史對話\n第二行", "createdAt": 1700000000}})
+		case histLegacy:
+			th := map[string]any{"id": id, "preview": "舊格式", "createdAt": 1700000000}
+			if params["includeTurns"] == true {
+				th["turns"] = []any{histTurn("t1", 1700000001), histTurn("t2", 1700000002), histTurn("t3", 1700000003)}
+			}
+			reply(map[string]any{"thread": th})
+		default:
+			reply(map[string]any{"thread": map[string]any{"id": "other"}})
+		}
+	case "thread/turns/list":
+		if params["cursor"] == nil {
+			reply(map[string]any{"data": []any{histTurn("t2", 1700000002)}, "nextCursor": "c2"})
+		} else {
+			reply(map[string]any{"data": []any{histTurn("t1", 1700000001)}, "nextCursor": nil})
+		}
+	case "thread/items/list":
+		if params["turnId"] != "t1" {
+			replyErr("沒有這個回合")
+			break
+		}
+		var rows []any
+		for _, it := range histTurn("t1", 0)["items"].([]any) {
+			rows = append(rows, map[string]any{"item": it})
+		}
+		reply(map[string]any{"data": rows, "nextCursor": nil})
 	default:
 		return false
 	}
@@ -391,4 +421,153 @@ func TestMcpCodexAccount(t *testing.T) {
 	if len(opened) != 1 || opened[0] != "https://example.com/codex-auth" {
 		t.Fatalf("授權網址：%v", opened)
 	}
+}
+
+const (
+	histPaginated = "11111111-1111-4111-8111-11111111aaaa"
+	histLegacy    = "22222222-2222-4222-8222-22222222bbbb"
+	histChild     = "33333333-3333-4333-8333-33333333cccc"
+)
+
+func histTurn(id string, started int) map[string]any {
+	return map[string]any{"id": id, "startedAt": started, "status": "completed", "items": []any{
+		map[string]any{"type": "userMessage", "content": []any{
+			map[string]any{"type": "text", "text": "<environment_context>cwd</environment_context>"},
+			map[string]any{"type": "text", "text": "問題 " + id + "\n多行"},
+			map[string]any{"type": "localImage", "path": "/x.png"},
+		}},
+		map[string]any{"type": "agentMessage", "text": "回答 " + id},
+		map[string]any{"type": "agentMessage", "text": "  "},
+		map[string]any{"type": "commandExecution", "command": "/bin/zsh -lc 'ls'", "commandActions": []any{map[string]any{"command": "ls"}}, "aggregatedOutput": "a\n", "status": "completed"},
+		map[string]any{"type": "collabAgentToolCall", "prompt": "去查", "receiverThreadIds": []any{histChild, "not-a-uuid"}},
+		map[string]any{"type": "mysteryThing", "status": "failed"},
+	}}
+}
+
+// codexThreadHub：已經送過一則訊息（不再是草稿）的 Codex 對話，開著
+func codexThreadHub(t *testing.T) (*Hub, *testView, string) {
+	h, tv, _ := newCodexTestHub(t)
+	id := tv.newCodexDraft()
+	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "你好"})
+	tv.waitIdle(id)
+	return h, tv, id
+}
+
+func (tv *testView) threadPage(id, thread, turn, cursor string) map[string]any {
+	tv.t.Helper()
+	reqID := "p-" + itoa(len(tv.msgs))
+	m := map[string]any{"cmd": "openCodexThread", "conversationId": id, "threadId": thread, "requestId": reqID}
+	if turn != "" {
+		m["turnId"] = turn
+	}
+	if cursor != "" {
+		m["cursor"] = cursor
+	}
+	tv.send(m)
+	return tv.wait("codexThreadPage", func(m map[string]any) bool { return m["type"] == "codexThreadPage" && m["requestId"] == reqID })
+}
+
+func TestOpenCodexThreadPaginated(t *testing.T) {
+	_, tv, id := codexThreadHub(t)
+	r := tv.threadPage(id, histPaginated, "", "")
+	page, _ := r["page"].(map[string]any)
+	if r["error"] != nil || page == nil || page["title"] != "歷史對話" || page["nextCursor"] != "c2" {
+		t.Fatalf("回合清單：%v", r)
+	}
+	row := page["rows"].([]any)[0].(map[string]any)
+	// 回合標題取使用者訊息的第一行（環境說明不算）
+	if row["id"] != "t2" || row["title"] != "問題 t2" || row["status"] != "completed" || row["time"] != float64(1700000002) {
+		t.Fatalf("回合：%v", row)
+	}
+	r = tv.threadPage(id, histPaginated, "", "c2")
+	if p := r["page"].(map[string]any); p["nextCursor"] != nil || p["rows"].([]any)[0].(map[string]any)["id"] != "t1" {
+		t.Fatalf("第二頁：%v", r)
+	}
+	// 一個回合的項目
+	r = tv.threadPage(id, histPaginated, "t1", "")
+	rows := r["page"].(map[string]any)["rows"].([]any)
+	if len(rows) != 5 { // 空白的 agentMessage 略過
+		t.Fatalf("項目數：%d %v", len(rows), rows)
+	}
+	u := rows[0].(map[string]any)
+	if u["kind"] != "User" || u["text"] != "問題 t1\n多行\n〔圖片〕" {
+		t.Fatalf("使用者：%v", u)
+	}
+	if a := rows[1].(map[string]any); a["kind"] != "Assistant" || a["text"] != "回答 t1" {
+		t.Fatalf("代理：%v", a)
+	}
+	cmd := rows[2].(map[string]any)
+	if cmd["kind"] != "Tool" || cmd["title"] != "ls" || cmd["detail"] != "/bin/zsh -lc 'ls'" || cmd["output"] != "a\n" || cmd["status"] != "Done" {
+		t.Fatalf("指令：%v", cmd)
+	}
+	if sub := rows[3].(map[string]any); sub["title"] != "子代理工作" || sub["detail"] != "去查\ncodex://threads/"+histChild {
+		t.Fatalf("子代理：%v", sub)
+	}
+	if m := rows[4].(map[string]any); m["title"] != "歷史項目（mysteryThing）" || m["status"] != "Failed" {
+		t.Fatalf("不認得的：%v", m)
+	}
+}
+
+func TestOpenCodexThreadLegacyPaging(t *testing.T) {
+	_, tv, id := codexThreadHub(t)
+	r := tv.threadPage(id, histLegacy, "", "")
+	page := r["page"].(map[string]any)
+	if page["title"] != "舊格式" || len(page["rows"].([]any)) != 3 || page["rows"].([]any)[0].(map[string]any)["id"] != "t3" {
+		t.Fatalf("舊格式回合清單（新的在前）：%v", r)
+	}
+	// 位置游標不合法
+	if r := tv.threadPage(id, histLegacy, "", "abc"); r["error"] != "歷史分頁位置無效" {
+		t.Fatalf("%v", r)
+	}
+	r = tv.threadPage(id, histLegacy, "t2", "")
+	if rows := r["page"].(map[string]any)["rows"].([]any); len(rows) != 5 {
+		t.Fatalf("舊格式的回合項目：%v", r)
+	}
+}
+
+func TestOpenCodexThreadRejections(t *testing.T) {
+	_, tv, id := codexThreadHub(t)
+	if r := tv.threadPage(id, "not-a-uuid", "", ""); r["error"] != "Codex 對話連結無效" {
+		t.Fatalf("%v", r)
+	}
+	if r := tv.threadPage(id, histChild, "", ""); r["error"] != "找不到這個帳戶的對話" {
+		t.Fatalf("%v", r)
+	}
+	if r := tv.threadPage(id, histPaginated, strings.Repeat("x", 201), ""); r["error"] != "Codex 分頁參數無效" {
+		t.Fatalf("%v", r)
+	}
+	// 草稿與沒開著的對話不行
+	draft := tv.newCodexDraftOn("pd")
+	if r := tv.threadPage(draft, histPaginated, "", ""); r["error"] != "請在來源電腦的 Codex 對話開啟連結" {
+		t.Fatalf("草稿：%v", r)
+	}
+	tv.send(map[string]any{"cmd": "close", "conversationId": id})
+	if r := tv.threadPage(id, histPaginated, "", ""); r["error"] != "請在來源電腦的 Codex 對話開啟連結" {
+		t.Fatalf("沒開著：%v", r)
+	}
+}
+
+func TestOpenCodexThreadOpensImportedConversation(t *testing.T) {
+	h, tv, id := codexThreadHub(t)
+	// 另一個對話已經是這個 thread（匯入的）：直接開它
+	other := tv.newCodexDraftOn("po")
+	tv.send(map[string]any{"cmd": "send", "conversationId": other, "text": "你好"})
+	tv.waitIdle(other)
+	h.mu.Lock()
+	h.convs[other].Meta.SessionID = strings.ToUpper(histPaginated)
+	h.mu.Unlock()
+	tv.send(map[string]any{"cmd": "close", "conversationId": other})
+	r := tv.threadPage(id, histPaginated, "", "")
+	if r["opened"] != true || r["page"] != nil {
+		t.Fatalf("%v", r)
+	}
+	tv.wait("focus", func(m map[string]any) bool { return m["type"] == "focusConversation" && m["conversationId"] == other })
+}
+
+// newCodexDraftOn：另開一個 Codex 草稿（paneId 不能和之前的重複，不然 wait 會抓到舊的訊息）
+func (tv *testView) newCodexDraftOn(pane string) string {
+	tv.t.Helper()
+	tv.send(map[string]any{"cmd": "newConversation", "accountId": codexAccountID(tv.h), "paneId": pane})
+	m := tv.wait("草稿 "+pane, func(m map[string]any) bool { return m["type"] == "conversation" && m["paneId"] == pane })
+	return m["conversationId"].(string)
 }
