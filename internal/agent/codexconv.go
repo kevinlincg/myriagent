@@ -122,6 +122,8 @@ type codexSnapshot struct {
 	convID, cwd, convDir, model, effort, instructions, sessionID string
 	started                                                      bool
 	policy                                                       codexPolicy
+	permission                                                   string
+	ctl                                                          codexTurnSettings // 速度、規劃模式、指定的技能（codexctl.go）
 }
 
 func (codexProvider) Send(h *Hub, c *Conv, text string, images [][2]string) error {
@@ -165,6 +167,7 @@ func (codexProvider) Send(h *Hub, c *Conv, text string, images [][2]string) erro
 	snap := codexSnapshot{
 		convID: c.Meta.ID, cwd: wd, convDir: h.convDir(c.Meta.ID), model: codexOptionValue(c.Meta.Model), effort: codexOptionValue(c.Meta.Effort),
 		instructions: h.instructions(c), sessionID: c.Meta.SessionID, started: c.Meta.SessionStarted, policy: codexPolicyFor(c.Meta.Permission),
+		permission: c.Meta.Permission, ctl: codexTurnSettingsOf(c),
 	}
 	if snap.model != "" {
 		p.mainModel = snap.model
@@ -312,6 +315,12 @@ func (h *Hub) codexRunTurn(ctx context.Context, p *codexProc, seq int, snap code
 
 	params := codexTurnStartParams(thread, text, nil, snap.policy, []string{snap.convDir}, snap.model, snap.effort)
 	params["cwd"] = snap.cwd
+	// 速度、規劃模式、指定的技能；/compact、/review 改送專用 RPC（codexctl.go）
+	method, params, err := h.codexPrepareTurn(p, snap, thread, text, params)
+	if err != nil {
+		fail(err)
+		return
+	}
 	h.mu.Lock()
 	if c := h.codexCurrent(snap.convID, p, seq); c == nil || p.interruptRequested {
 		h.mu.Unlock()
@@ -320,7 +329,7 @@ func (h *Hub) codexRunTurn(ctx context.Context, p *codexProc, seq int, snap code
 	}
 	h.mu.Unlock()
 	// turn/start 送出後不再取消（codex 可能已經開始這一輪）：之後按停止改送 turn/interrupt
-	res, err := p.cl.CallTimeout("turn/start", params, codexRequestTimeout)
+	res, err := p.cl.CallTimeout(method, params, codexRequestTimeout)
 	if err != nil {
 		fail(err)
 		return
@@ -624,6 +633,8 @@ func (h *Hub) onCodexNotify(convID string, p *codexProc, method string, params m
 		}
 	case "serverRequest/resolved":
 		h.codexRequestResolved(c, p, params["requestId"])
+	case "thread/goal/updated", "thread/goal/cleared":
+		h.codexGoalEvent(c, method, params) // 持續目標（codexctl.go）
 	case "thread/compacted":
 		c.notice(h, "", "對話已很長，Codex 自動壓縮了較早的內容")
 	}

@@ -240,6 +240,17 @@ func fakeCodex() {
 				complete("completed", "")
 			}
 		default:
+			// 控制與 MCP 的方法（codexctl_test.go 的 fakeCodexControl）
+			if hasID && fakeCodexControl(method, params, reply, replyErr, func() {
+				turnN++
+				curTurn = fmt.Sprintf("turn-%d", turnN)
+				running = true
+				notify("turn/started", map[string]any{"threadId": curThread, "turn": map[string]any{"id": curTurn, "status": "inProgress", "items": []any{}}})
+				say("m"+curTurn, "完成："+method)
+				complete("completed", "")
+			}) {
+				continue
+			}
 			if hasID {
 				emit(out, map[string]any{"id": id, "error": map[string]any{"code": -32601, "message": "Method not found: " + method}})
 			}

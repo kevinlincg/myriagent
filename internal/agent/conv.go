@@ -30,7 +30,11 @@ type ConvMeta struct {
 	SessionStarted   bool   `json:"sessionStarted"`
 	Seq              int64  `json:"seq"`
 	LastTurn         string `json:"lastTurn,omitempty"`
-	IsDraft          bool   `json:"-"`
+	// Codex 對話的控制（codexctl.go）：下一輪的 turn/start 才帶
+	CodexServiceTier string       `json:"codexServiceTier,omitempty"`
+	CodexMode        string       `json:"codexMode,omitempty"`
+	CodexSkills      []CodexSkill `json:"codexSkills,omitempty"`
+	IsDraft          bool         `json:"-"`
 }
 
 // Conv 是一個對話：存檔的部分（Meta、Items）與執行中的狀態
@@ -270,6 +274,7 @@ func (h *Hub) header(c *Conv) Header {
 	hd.Programs = h.headerPrograms(c)
 	hd.ClaudeTerms = h.headerClaudeTerms(c)
 	hd.Background, hd.CanBackground = h.headerBackground(c), h.canMoveToBackground(c) // bgtasks.go
+	h.codexHeader(c, &hd)                                                             // codexctl.go
 	return hd
 }
 
