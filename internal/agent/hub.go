@@ -198,7 +198,7 @@ func (h *Hub) conversationList() []ConversationSummary {
 			Group: groupLabel(time.UnixMilli(c.Meta.UpdatedAt), now), UpdatedAt: c.Meta.UpdatedAt,
 			WorkingDirectory: c.workDir(h), CustomFolder: c.Meta.CustomFolder,
 			Running: c.running, Waiting: c.waiting(), Unread: c.unread,
-			ProgramCount: h.programCount(c),
+			ProgramCount: h.programCount(c), Background: h.hasBackgroundWork(c),
 		})
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].UpdatedAt > list[j].UpdatedAt })

@@ -64,7 +64,7 @@ func (h *Hub) ensureSession(c *Conv) error {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		resp, err := sess.Control(ctx, map[string]any{"subtype": "initialize", "hooks": nil})
+		resp, err := sess.Control(ctx, map[string]any{"subtype": "initialize", "hooks": nil, "perTaskStopAffordance": true})
 		if err != nil {
 			log.Printf("claude initialize：%v", err)
 			return
@@ -234,6 +234,8 @@ func (h *Hub) onClaudeSystem(c *Conv, msg map[string]any) {
 		}
 	case "compact_boundary":
 		c.notice(h, "", "對話已壓縮")
+	default:
+		h.onClaudeBackgroundSystem(c, msg) // 背景工作的回報（bgtasks.go）
 	}
 }
 

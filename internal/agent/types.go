@@ -152,6 +152,7 @@ type Header struct {
 	Titling          bool      `json:"titling"`
 	StartedAt        *int64    `json:"startedAt"`
 	Background       any       `json:"background"`
+	CanBackground    bool      `json:"canBackground,omitempty"` // 前景有能移到背景的指令或子代理（bgtasks.go）
 	Programs         any       `json:"programs"`
 	LastTurn         *string   `json:"lastTurn"`
 	TurnLive         bool      `json:"turnLive"`

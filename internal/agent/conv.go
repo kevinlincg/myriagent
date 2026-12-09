@@ -269,6 +269,7 @@ func (h *Hub) header(c *Conv) Header {
 	hd.LastPrompt = c.lastPrompt()
 	hd.Programs = h.headerPrograms(c)
 	hd.ClaudeTerms = h.headerClaudeTerms(c)
+	hd.Background, hd.CanBackground = h.headerBackground(c), h.canMoveToBackground(c) // bgtasks.go
 	return hd
 }
 
