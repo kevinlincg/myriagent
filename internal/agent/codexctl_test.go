@@ -65,11 +65,18 @@ func fakeCodexControl(method string, params map[string]any, reply func(map[strin
 		reply(map[string]any{"authorizationUrl": "https://example.com/codex-auth"})
 	case "config/mcpServer/reload":
 		reply(map[string]any{})
+	case "thread/list":
+		// 匯入清單：一筆正常、一筆子代理（有 parentThreadId，不列）、一筆 id 不是 UUID（不列）
+		reply(map[string]any{"data": []any{
+			map[string]any{"id": histPaginated, "historyMode": "paginated", "name": "歷史對話\n第二行", "cwd": "/w", "updatedAt": 1700000100},
+			map[string]any{"id": histChild, "historyMode": "paginated", "parentThreadId": histPaginated, "updatedAt": 1700000200},
+			map[string]any{"id": "not-a-uuid", "historyMode": "paginated", "updatedAt": 1700000300},
+		}, "nextCursor": nil})
 	case "thread/read":
 		id, _ := params["threadId"].(string)
 		switch id {
 		case histPaginated:
-			reply(map[string]any{"thread": map[string]any{"id": id, "historyMode": "paginated", "name": "歷史對話\n第二行", "createdAt": 1700000000}})
+			reply(map[string]any{"thread": map[string]any{"id": id, "historyMode": "paginated", "name": "歷史對話\n第二行", "createdAt": 1700000000, "updatedAt": 1700000100, "cwd": "/w"}})
 		case histLegacy:
 			th := map[string]any{"id": id, "preview": "舊格式", "createdAt": 1700000000}
 			if params["includeTurns"] == true {
@@ -86,13 +93,18 @@ func fakeCodexControl(method string, params map[string]any, reply func(map[strin
 			reply(map[string]any{"data": []any{histTurn("t1", 1700000001)}, "nextCursor": nil})
 		}
 	case "thread/items/list":
-		if params["turnId"] != "t1" {
+		if params["turnId"] != "t1" && params["turnId"] != nil {
 			replyErr("沒有這個回合")
 			break
 		}
 		var rows []any
 		for _, it := range histTurn("t1", 0)["items"].([]any) {
 			rows = append(rows, map[string]any{"item": it})
+		}
+		if params["turnId"] == nil { // 匯入：整份對話（兩個回合）
+			for _, it := range histTurn("t2", 0)["items"].([]any)[:2] {
+				rows = append(rows, map[string]any{"item": it})
+			}
 		}
 		reply(map[string]any{"data": rows, "nextCursor": nil})
 	default:
