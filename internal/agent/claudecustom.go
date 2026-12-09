@@ -248,8 +248,12 @@ func (h *Hub) fillClaudeCustomizations(c *Conv, hd *Header) {
 }
 
 // setAgent（setAgent）：Claude 的主代理：隨時可以換，下一則訊息起生效（程序重開、續接同一個 session）。
-// Antigravity 的自訂代理（首輪建立時帶 --agent）需要工作區代理掃描器，這一版還沒移植：其他代理種類忽略
+// Antigravity 的自訂代理（首輪建立時帶 --agent）在 agyworkspace_hub.go：其他代理種類忽略
 func (h *Hub) setAgent(v *View, c *Conv, agent string) {
+	if c.Meta.Provider == "Antigravity" {
+		h.setAgyAgent(v, c, agent)
+		return
+	}
 	if c.Meta.Provider != "Claude" {
 		return
 	}
