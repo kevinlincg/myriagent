@@ -62,6 +62,9 @@ type convOpsState struct {
 // fillConvOps 把這一組功能的標頭欄位補進去（header() 呼叫；持有 h.mu）
 func (h *Hub) fillConvOps(c *Conv, hd *Header) {
 	hd.Titling = c.titling
+	if c.Meta.Provider == "Antigravity" {
+		h.fillAgyHeader(c, hd) // agyworkspace_hub.go
+	}
 	if c.Meta.IsDraft && c.Meta.Provider != "Claude" {
 		return
 	}
