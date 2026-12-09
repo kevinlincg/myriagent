@@ -83,17 +83,19 @@ func (h *Hub) modelImageDir(convID string) string {
 	return filepath.Join(h.attachmentDir(convID), ".model")
 }
 
-// attWire：給網頁看的附件（docs/web-protocol.md 的 Attachment）。沒有縮圖服務之前，圖片的縮圖用原圖的 /media 網址、
-// 影片用第一張擷取的畫面
+// attWire：給網頁看的附件（docs/web-protocol.md 的 Attachment）。圖片的縮圖是 /thumb（320，同 C# 的 ItemRenderer）；
+// 影片用第一張擷取的畫面的縮圖，沒有擷取到畫面就沒有縮圖（C# 用 Windows 外殼的影片縮圖，這裡沒有）
+const attThumbSize = 320
+
 func attWire(a *attachment) Attachment {
 	w := Attachment{ID: a.ID, Name: a.FileName, Kind: a.Kind, Size: attFormatSize(a.SizeBytes), Path: a.StoredPath, Wave: a.Waveform}
 	switch a.Kind {
 	case attKindImage:
-		t := mediaURL(a.StoredPath)
+		t := thumbURL(a.StoredPath, attThumbSize, "")
 		w.ThumbURL = &t
 	case attKindVideo:
 		if len(a.ModelImagePaths) > 0 {
-			t := mediaURL(a.ModelImagePaths[0])
+			t := thumbURL(a.ModelImagePaths[0], attThumbSize, "")
 			w.ThumbURL = &t
 		}
 		info := fmt.Sprintf("%d 張畫面", len(a.ModelImagePaths))

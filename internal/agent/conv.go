@@ -197,7 +197,7 @@ func (c *Conv) flush(h *Hub) bool {
 		for _, id := range ids {
 			if it := c.item(id); it != nil {
 				if it.Text != "" && (it.Kind == "Assistant" || it.Kind == "Thinking") {
-					it.HTML = render.Markdown(it.Text)
+					it.HTML = mdHTML(it.Text, c.workDir(h)) // 本機檔案連結與圖片登記白名單（mediaallow.go）
 				}
 				h.sendToOpen(c.Meta.ID, map[string]any{"type": "item", "conversationId": c.Meta.ID, "item": it})
 				flushed = append(flushed, it)

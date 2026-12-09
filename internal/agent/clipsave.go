@@ -57,43 +57,16 @@ func normalSavePath(p string) string {
 }
 
 // allowSavePath：登記畫面上出現過的本機檔案
-func allowSavePath(p string) {
-	n := normalSavePath(p)
-	if n == "" {
-		return
-	}
-	s := savable
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.seq++
-	s.last[n] = s.seq
-	if len(s.last) > maxSavablePaths {
-		cutoff := s.seq - int64(maxSavablePaths)*9/10
-		for k, v := range s.last {
-			if v <= cutoff {
-				delete(s.last, k)
-			}
-		}
-	}
-}
+func allowSavePath(p string) { savable.add(p) }
 
 func revokeSavePath(p string) {
-	if n := normalSavePath(p); n != "" {
-		savable.mu.Lock()
-		delete(savable.last, n)
-		savable.mu.Unlock()
-	}
+	savable.remove(p)
+	allowedMedia.remove(p)
+	allowedThumbs.remove(p)
 }
 
 func isSavePathAllowed(p string) bool {
-	n := normalSavePath(p)
-	if n == "" {
-		return false
-	}
-	savable.mu.Lock()
-	defer savable.mu.Unlock()
-	_, ok := savable.last[n]
-	return ok
+	return savable.has(p) || allowedMedia.has(p)
 }
 
 // probeSaveTarget（goroutine）：檢查是檔案；回 false 時已提示。what＝「另存」或「複製」
