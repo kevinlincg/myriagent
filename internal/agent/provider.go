@@ -54,6 +54,7 @@ func (h *Hub) startTurnWith(c *Conv, text string, atts []*attachment) {
 	user.HTML = renderUserText(text)
 	if len(atts) > 0 {
 		user.Attachments = attachmentsOf(atts)
+		user.atts = atts
 	}
 	c.running, c.stopping = true, false
 	c.startedAt = nowMs()

@@ -172,8 +172,3 @@ func (h *Hub) removeItem(c *Conv, it *Item) {
 	c.needSave = true
 	h.sendToOpen(c.Meta.ID, map[string]any{"type": "removeItem", "conversationId": c.Meta.ID, "id": it.ID})
 }
-
-// restoreAttachments 把被移除的使用者項目的附件還回輸入區。
-// 依賴：輸入區的附件（attach／addFiles／pasteImage，另一條工作線）還沒移植到這裡——Composer.Attachments 目前恆為空，沒有地方可還；
-// 附件功能進來之後在這裡把 it.Attachments 併進輸入區（同一個 id 不重複加）
-func (c *Conv) restoreAttachments(it *Item) {}
