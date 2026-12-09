@@ -208,6 +208,7 @@ func (h *Hub) onClaudeMessage(convID string, sess *claude.Session, msg map[strin
 	if h.observeClaude(c, msg) {
 		return
 	}
+	h.switchObserveClaude(c, msg) // 額度用完、登入失效的偵測（accountswitch.go）
 	switch str(msg, "type") {
 	case "system":
 		h.onClaudeSystem(c, msg)

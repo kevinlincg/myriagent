@@ -133,7 +133,12 @@ func (h *Hub) tickQuotaWait(now time.Time) {
 			h.forgetQuotaWait(c)
 			continue
 		}
-		if c.running || now.UnixMilli() < w.Until || c.waiting() {
+		if c.running || c.waiting() {
+			continue
+		}
+		// 等待期間別的帳戶恢復了：照自動換帳戶換過去（換過去就是一輪新的開始，轉開始掛鉤清掉等待；accountswitch.go）
+		if now.UnixMilli() < w.Until {
+			h.switchIdle(c, w, now)
 			continue
 		}
 		h.forgetQuotaWait(c)

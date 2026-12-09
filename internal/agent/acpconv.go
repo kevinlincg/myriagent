@@ -840,6 +840,7 @@ func (h *Hub) onAcpPromptDone(convID string, p *acpProc, id int64, result any, e
 				c.errorItem(p.fl.notSignedIn())
 			} else {
 				c.errorItem(p.fl.label() + " 執行失敗：" + e.Text)
+				h.switchAcpPromptFailed(c, p.fl.key(), e.Text) // 額度用完的偵測（accountswitch.go）
 			}
 		}
 	} else {
@@ -864,6 +865,9 @@ func (h *Hub) onAcpPromptDone(convID string, p *acpProc, id int64, result any, e
 		c.dirtyComp = true
 	}
 	p.denials = nil
+	if e == nil && h.switchGrokBilling(c, p, interrupted) {
+		return // Grok：先查 billing 再結束這一輪（accountswitch.go）
+	}
 	h.endTurn(c)
 }
 
