@@ -210,6 +210,7 @@ type Attachment struct {
 	Path     string  `json:"path"`
 	ThumbURL *string `json:"thumbUrl"`
 	URL      *string `json:"url"`
+	Wave     string  `json:"wave,omitempty"` // 語音訊息的錄音波形（一格一個 0～9 的數字；只有桌面這台錄的才有）
 }
 
 // Item 是對話裡的一筆（docs/web-protocol.md 的 Item）。存檔也用同一個形狀（items.json）。
