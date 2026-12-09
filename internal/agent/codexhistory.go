@@ -16,7 +16,7 @@ import (
 // Codex 對話歷史的唯讀預覽（C# 的 AgentHub.OpenCodexThreadAsync、CodexThreadHistory.PreviewAsync；web-protocol 的 openCodexThread、codexThreadPage）：
 // 對話裡的 codex://threads/<uuid> 連結（子代理、審查）在來源帳戶的短命 app-server 查歷史，逐頁顯示純文字；
 // 只列資料、讀取回合與項目，不啟動或接續對話。已經匯入成對話的連結直接開那個分頁。
-// 沒有移植：以歷史建立對話（匯入，屬於外部對話匯入）。
+// 以歷史建立對話（匯入）在 importconv_codex.go，共用這裡的 codexHistory。
 
 var codexUUIDRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
@@ -88,40 +88,124 @@ func cmdOpenCodexThread(h *Hub, v *View, c *Conv, msg map[string]any) {
 	}()
 }
 
-// codexThreadPreview：開短命的 app-server 查一頁歷史：沒帶 turnId 是回合清單（新的在前），帶了是那一回合的項目（舊的在前）
-func codexThreadPreview(exe, configDir, root, threadID, turnID, cursor string) (map[string]any, error) {
+// codexHistory：開著的短命 app-server，只讀歷史（預覽與匯入共用）
+type codexHistory struct {
+	cl *codex.Client
+}
+
+func openCodexHistory(exe, configDir, root string) (*codexHistory, error) {
 	dir := ensureDir(root + "/cache/codex-history")
 	cl, err := codex.Start(codex.Options{Executable: exe, Args: codex.ProbeArgs(), WorkDir: dir, CodexHome: configDir}, codex.Handlers{Request: func(*codex.Request) {}})
 	if err != nil {
 		return nil, err
 	}
-	defer cl.Close(3 * time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if _, err := cl.Initialize(ctx, Version); err != nil {
+		cl.Close(3 * time.Second)
 		return nil, err
 	}
-	read := func(method string, params map[string]any) (map[string]any, error) {
-		res, err := cl.CallTimeout(method, params, codexHistoryTimeout)
-		if err != nil {
-			return nil, err
-		}
-		if res == nil {
-			return nil, errors.New("Codex 沒有回傳歷史資料")
-		}
-		return res, nil
+	return &codexHistory{cl: cl}, nil
+}
+
+func (ch *codexHistory) close() { ch.cl.Close(3 * time.Second) }
+
+func (ch *codexHistory) read(method string, params map[string]any) (map[string]any, error) {
+	res, err := ch.cl.CallTimeout(method, params, codexHistoryTimeout)
+	if err != nil {
+		return nil, err
 	}
-	meta := func(turns bool) (map[string]any, error) {
-		res, err := read("thread/read", map[string]any{"threadId": threadID, "includeTurns": turns})
-		if err != nil {
-			return nil, err
-		}
-		if th, _ := res["thread"].(map[string]any); th != nil && strings.EqualFold(str(th, "id"), threadID) {
-			return th, nil
-		}
-		return nil, errors.New("找不到這個帳戶的對話")
+	if res == nil {
+		return nil, errors.New("Codex 沒有回傳歷史資料")
 	}
-	thread, err := meta(false)
+	return res, nil
+}
+
+func (ch *codexHistory) meta(threadID string, turns bool) (map[string]any, error) {
+	res, err := ch.read("thread/read", map[string]any{"threadId": threadID, "includeTurns": turns})
+	if err != nil {
+		return nil, err
+	}
+	if th, _ := res["thread"].(map[string]any); th != nil && strings.EqualFold(str(th, "id"), threadID) {
+		return th, nil
+	}
+	return nil, errors.New("找不到這個帳戶的對話")
+}
+
+// page：讀一頁（C# CodexThreadHistory.HistoryPage）。turns＝回合清單（query 已帶 itemsView），否則是某回合的項目；
+// 新格式（paginated）只讀要求的那一頁，舊格式由 CLI 還原整份歷史後在本機切頁（游標是位置）
+func (ch *codexHistory) page(thread, query map[string]any, turns bool) (data []any, next any, err error) {
+	threadID := str(query, "threadId")
+	if str(thread, "historyMode") == "paginated" {
+		method := "thread/items/list"
+		if turns {
+			method = "thread/turns/list"
+		}
+		page, err := ch.read(method, query)
+		if err != nil {
+			return nil, nil, err
+		}
+		arr, ok := page["data"].([]any)
+		if !ok {
+			return nil, nil, errors.New("Codex 歷史清單格式無法辨識")
+		}
+		return arr, page["nextCursor"], nil
+	}
+	if t, _ := thread["turns"].([]any); len(t) == 0 {
+		full, err := ch.meta(threadID, true)
+		if err != nil {
+			return nil, nil, err
+		}
+		thread["turns"] = full["turns"]
+	}
+	var records []any
+	all := anyList(thread["turns"])
+	turnID := str(query, "turnId")
+	if turns {
+		for i := len(all) - 1; i >= 0; i-- {
+			records = append(records, all[i])
+		}
+	} else {
+		for _, t := range all {
+			tm, _ := t.(map[string]any)
+			if turnID != "" && str(tm, "id") != turnID {
+				continue
+			}
+			for _, it := range anyList(tm["items"]) {
+				records = append(records, map[string]any{"item": it})
+			}
+		}
+	}
+	offset := 0
+	if cursor := str(query, "cursor"); cursor != "" {
+		n, err := strconv.Atoi(cursor)
+		if err != nil || n < 0 {
+			return nil, nil, errors.New("歷史分頁位置無效")
+		}
+		offset = n
+	}
+	limit, _ := query["limit"].(int)
+	if offset > len(records) {
+		offset = len(records)
+	}
+	end := offset + limit
+	if end > len(records) {
+		end = len(records)
+	}
+	if len(records) > offset+limit {
+		next = strconv.Itoa(offset + limit)
+	}
+	return records[offset:end], next, nil
+}
+
+// codexThreadPreview：開短命的 app-server 查一頁歷史：沒帶 turnId 是回合清單（新的在前），帶了是那一回合的項目（舊的在前）
+func codexThreadPreview(exe, configDir, root, threadID, turnID, cursor string) (map[string]any, error) {
+	ch, err := openCodexHistory(exe, configDir, root)
+	if err != nil {
+		return nil, err
+	}
+	defer ch.close()
+	thread, err := ch.meta(threadID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -136,68 +220,9 @@ func codexThreadPreview(exe, configDir, root, threadID, turnID, cursor string) (
 	} else {
 		query["turnId"] = turnID
 	}
-	var data []any
-	var next any
-	if str(thread, "historyMode") == "paginated" {
-		method := "thread/items/list"
-		if turns {
-			method = "thread/turns/list"
-		}
-		page, err := read(method, query)
-		if err != nil {
-			return nil, err
-		}
-		arr, ok := page["data"].([]any)
-		if !ok {
-			return nil, errors.New("Codex 歷史清單格式無法辨識")
-		}
-		data, next = arr, page["nextCursor"]
-	} else {
-		// 舊格式由 CLI 還原其歷史，新格式只讀要求的那一頁
-		if t, _ := thread["turns"].([]any); len(t) == 0 {
-			full, err := meta(true)
-			if err != nil {
-				return nil, err
-			}
-			thread["turns"] = full["turns"]
-		}
-		var records []any
-		all := anyList(thread["turns"])
-		if turns {
-			for i := len(all) - 1; i >= 0; i-- {
-				records = append(records, all[i])
-			}
-		} else {
-			for _, t := range all {
-				tm, _ := t.(map[string]any)
-				if str(tm, "id") != turnID {
-					continue
-				}
-				for _, it := range anyList(tm["items"]) {
-					records = append(records, map[string]any{"item": it})
-				}
-			}
-		}
-		offset := 0
-		if cursor != "" {
-			n, err := strconv.Atoi(cursor)
-			if err != nil || n < 0 {
-				return nil, errors.New("歷史分頁位置無效")
-			}
-			offset = n
-		}
-		const limit = 20
-		if offset > len(records) {
-			offset = len(records)
-		}
-		end := offset + limit
-		if end > len(records) {
-			end = len(records)
-		}
-		data = records[offset:end]
-		if len(records) > offset+limit {
-			next = strconv.Itoa(offset + limit)
-		}
+	data, next, err := ch.page(thread, query, turns)
+	if err != nil {
+		return nil, err
 	}
 	created := int64(0)
 	if f, ok := thread["createdAt"].(float64); ok {

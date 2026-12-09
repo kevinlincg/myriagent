@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"os"
@@ -21,8 +22,8 @@ import (
 // 匯入本機外部 CLI 的歷史對話（web-protocol 的 listExternalConversations／importExternalConversation；
 // C# AgentHub.ExternalImport.cs、ExternalConversationImporter.cs、ExternalConversationRules.cs）：唯讀掃描帳戶設定資料夾裡的逐字稿，
 // 列出尚未匯入的，使用者點選後讀完整紀錄建立 SessionStarted=true 的正式對話，之後以原 CLI session 續接。
-// 與 C# 的差異：只有 Claude（projects/*/*.jsonl）；Codex（thread/list 與 rollout）、Antigravity、Grok 的掃描與解析還沒移植，
-// 這幾種帳戶不列出。工作資料夾只認這台存在的資料夾
+// 四種 CLI 都支援：Claude（projects/*/*.jsonl，這個檔）、Codex（importconv_codex.go：thread/list 與 rollout）、
+// Antigravity（importconv_agy.go）、Grok（importconv_grok.go）。工作資料夾只認這台存在的資料夾
 
 const (
 	importHeadScan     = 1024 * 1024
@@ -49,6 +50,7 @@ type externalCandidate struct {
 	SessionID, Title, WorkingDirectory, FilePath string
 	UpdatedAt                                    int64
 	MessageCount                                 int
+	CodexHome                                    string // Codex：用 app-server 的 thread API 匯入時的來源 CODEX_HOME（沒有檔案路徑）
 }
 
 type externalImport struct {
@@ -74,14 +76,17 @@ func (h *Hub) listExternalConversations(v *View, requestID string) {
 	type target struct{ id, label, provider, dir string }
 	var targets []target
 	for _, a := range h.accounts {
-		if a.Provider == "Claude" {
-			targets = append(targets, target{a.ID, a.Label, a.Provider, a.claudeConfigDir()})
-		}
+		targets = append(targets, target{a.ID, a.Label, a.Provider, a.resolveConfigDir()})
 	}
+	codexExe := ""
+	if cli := h.clis["Codex"]; cli != nil {
+		codexExe = cli.path
+	}
+	root := h.root
 	existing := map[string]bool{}
 	for _, c := range h.convs {
 		if !c.Meta.IsDraft && c.Meta.SessionID != "" {
-			existing[c.Meta.Provider+"|"+strings.ToLower(c.Meta.SessionID)] = true
+			existing[externalSessionKey(c.Meta.Provider, c.Meta.AccountID, c.Meta.SessionID)] = true
 		}
 	}
 	go func() {
@@ -92,8 +97,19 @@ func (h *Hub) listExternalConversations(v *View, requestID string) {
 				continue
 			}
 			seenDir[t.id+"|"+t.dir] = true
-			for _, cand := range scanClaudeAccount(t.id, t.label, t.dir) {
-				key := cand.Provider + "|" + strings.ToLower(cand.SessionID)
+			var found []externalCandidate
+			switch t.provider {
+			case "Claude":
+				found = scanClaudeAccount(t.id, t.label, t.dir)
+			case "Codex":
+				found = scanCodexAccount(codexExe, root, t.id, t.label, t.dir)
+			case "Antigravity":
+				found = scanAgyAccount(t.id, t.label, t.dir)
+			case "Grok":
+				found = scanGrokAccount(t.id, t.label, t.dir)
+			}
+			for _, cand := range found {
+				key := externalSessionKey(cand.Provider, cand.AccountID, cand.SessionID)
 				if existing[key] {
 					continue
 				}
@@ -147,15 +163,20 @@ func (h *Hub) importExternalConversation(v *View, sourceKey string, paneID any) 
 		h.toastLevel(v, "找不到這筆外部對話，請重新整理清單後再試", "error")
 		return
 	}
-	if existing := h.findBySession(cand.Provider, cand.SessionID); existing != nil {
+	if existing := h.findBySession(cand.Provider, cand.AccountID, cand.SessionID); existing != nil {
 		cache.mu.Lock()
 		delete(cache.m, sourceKey)
 		cache.mu.Unlock()
 		h.openExisting(v, existing)
 		return
 	}
+	codexExe := ""
+	if cli := h.clis["Codex"]; cli != nil {
+		codexExe = cli.path
+	}
+	root := h.root
 	go func() {
-		data := loadExternalClaude(cand)
+		data, loadErr := loadExternal(cand, codexExe, root)
 		validDir := ""
 		if data != nil && data.WorkingDirectory != "" {
 			if fi, err := os.Stat(data.WorkingDirectory); err == nil && fi.IsDir() {
@@ -166,10 +187,14 @@ func (h *Hub) importExternalConversation(v *View, sourceKey string, paneID any) 
 		defer h.mu.Unlock()
 		defer h.kick()
 		if data == nil {
-			h.toastLevel(v, "無法讀取這筆外部對話紀錄（檔案可能已被移除或無對話內容）", "error")
+			msg := "無法讀取這筆外部對話紀錄（檔案可能已被移除或無對話內容）"
+			if loadErr != nil {
+				msg = loadErr.Error()
+			}
+			h.toastLevel(v, msg, "error")
 			return
 		}
-		if existing := h.findBySession(cand.Provider, data.SessionID); existing != nil {
+		if existing := h.findBySession(cand.Provider, cand.AccountID, data.SessionID); existing != nil {
 			cache.mu.Lock()
 			delete(cache.m, sourceKey)
 			cache.mu.Unlock()
@@ -177,7 +202,7 @@ func (h *Hub) importExternalConversation(v *View, sourceKey string, paneID any) 
 			return
 		}
 		a := h.account(cand.AccountID)
-		if a == nil {
+		if a == nil && cand.Provider != "Codex" {
 			for _, x := range h.accounts {
 				if x.Provider == cand.Provider {
 					a = x
@@ -225,9 +250,38 @@ func (h *Hub) importExternalConversation(v *View, sourceKey string, paneID any) 
 	}()
 }
 
-func (h *Hub) findBySession(provider, sessionID string) *Conv {
+// externalSessionKey：清單去重用的鍵；Codex 的 thread 屬於帳戶（各帳戶各有自己的 CODEX_HOME），其他種類只看 session
+func externalSessionKey(provider, accountID, sessionID string) string {
+	if provider != "Codex" {
+		accountID = ""
+	}
+	return provider + "|" + accountID + "|" + strings.ToLower(strings.TrimSpace(sessionID))
+}
+
+// loadExternal：讀完整紀錄；Codex 用 app-server 列出的（沒有檔案）走 thread API，其餘讀逐字稿檔
+func loadExternal(c externalCandidate, codexExe, root string) (*externalImport, error) {
+	switch c.Provider {
+	case "Claude":
+		return loadExternalClaude(c), nil
+	case "Codex":
+		if c.CodexHome != "" {
+			if codexExe == "" {
+				return nil, errors.New("請先安裝 Codex CLI")
+			}
+			return codexImportThread(codexExe, root, c)
+		}
+		return loadExternalCodexRollout(c), nil
+	case "Antigravity":
+		return loadExternalAgy(c), nil
+	case "Grok":
+		return loadExternalGrok(c), nil
+	}
+	return nil, nil
+}
+
+func (h *Hub) findBySession(provider, accountID, sessionID string) *Conv {
 	for _, c := range h.convs {
-		if !c.Meta.IsDraft && c.Meta.Provider == provider && strings.EqualFold(c.Meta.SessionID, sessionID) {
+		if !c.Meta.IsDraft && c.Meta.Provider == provider && (provider != "Codex" || c.Meta.AccountID == accountID) && strings.EqualFold(c.Meta.SessionID, sessionID) {
 			return c
 		}
 	}
