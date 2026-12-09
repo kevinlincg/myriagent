@@ -232,6 +232,14 @@ type pendingCmd struct {
 	draftID    string
 	text       string
 	toasted    bool
+	peerDev    string // 發起的是另一台電腦（PeerCmd）時它的 deviceId；結果與輸出以 PeerReply 送回它（browser 為 nil）
+}
+
+// cmdOrigin 是指令的發起者：瀏覽器的連線，或另一台電腦（PeerCmd）；cid 是發起者自己的 commandId
+type cmdOrigin struct {
+	bc      *browserConn
+	peerDev string
+	cid     string
 }
 
 func (g *gateway) forward(bc *browserConn, browserCID string, cmd map[string]any) cmdResult {
@@ -270,11 +278,28 @@ func (g *gateway) forward(bc *browserConn, browserCID string, cmd map[string]any
 
 // issue 簽信封、記下指令、送給電腦（電腦不在線時直接回 offline）
 func (g *gateway) issue(bc *browserConn, browserCID, deviceID string, conv *string, cmd map[string]any, tier syncproto.Tier, draftID, text string) {
+	g.issueFrom(cmdOrigin{bc: bc, cid: browserCID}, deviceID, conv, cmd, tier, draftID, text)
+}
+
+// issueFrom：issue 的通用版，發起者可以是瀏覽器或另一台電腦
+func (g *gateway) issueFrom(o cmdOrigin, deviceID string, conv *string, cmd map[string]any, tier syncproto.Tier, draftID, text string) {
 	d := g.devices[deviceID]
 	if d == nil || d.row.RevokedAt != 0 || d.conn == nil {
-		g.resultTo(bc, browserCID, "rejected", syncproto.CodeOffline, "那台電腦目前沒有連線", nil)
+		g.resultToOrigin(o, "rejected", syncproto.CodeOffline, "那台電腦目前沒有連線", nil)
 		g.draftRejected(draftID, text)
 		return
+	}
+	issuer := syncproto.Issuer{Kind: syncproto.IssuerBrowser}
+	if o.bc != nil {
+		issuer.Label = o.bc.label
+	}
+	if o.peerDev != "" {
+		// 另一台電腦發起：目標那條連線要協商出 peer1（舊版桌面不認得 issuer.kind = device）
+		if !connAllows(d.conn, syncproto.FeaturePeer) {
+			g.resultToOrigin(o, "rejected", syncproto.CodeUnsupported, peerTargetTooOld(d.row.Name), nil)
+			return
+		}
+		issuer = syncproto.Issuer{Kind: syncproto.IssuerDevice, Label: syncproto.DeviceLabel(g.deviceNameStr(o.peerDev))}
 	}
 	conn := d.conn
 	now := time.Now()
@@ -282,9 +307,9 @@ func (g *gateway) issue(bc *browserConn, browserCID, deviceID string, conv *stri
 	raw, _ := json.Marshal(cmd)
 	body := syncproto.EnvelopeBody{Aud: g.s.cfg.PublicOrigin, CID: cid, Dev: deviceID, Conn: conn.nonceS, Cmd: raw, Tier: tier.Level,
 		FullAccess: tier.FullAccess, Created: now.UnixMilli(), Iat: now.UnixMilli(), Exp: now.UnixMilli() + syncproto.MaxLifetimeMs,
-		Issuer: syncproto.Issuer{Kind: syncproto.IssuerBrowser, Label: bc.label}, Auth: syncproto.EnvelopeAuth{DefaultPassword: g.s.defaultPassword()}}
-	if bc.uvAt > 0 {
-		uv := bc.uvAt
+		Issuer: issuer, Auth: syncproto.EnvelopeAuth{DefaultPassword: g.s.defaultPassword()}}
+	if o.bc != nil && o.bc.uvAt > 0 {
+		uv := o.bc.uvAt
 		body.Auth.UvAt = &uv
 	}
 	if conv != nil {
@@ -294,21 +319,25 @@ func (g *gateway) issue(bc *browserConn, browserCID, deviceID string, conv *stri
 	env, err := syncproto.SignEnvelope(g.s.id.Key(), body)
 	if err == nil {
 		// 自驗：以自己的公鑰照電腦的規則驗一次，驗不過不送
-		if v := syncproto.VerifyEnvelope(&env, cid, &g.s.id.Key().PublicKey, syncproto.EnvelopeTarget{Aud: body.Aud, Dev: deviceID, Conn: conn.nonceS},
+		if v := syncproto.VerifyEnvelope(&env, cid, &g.s.id.Key().PublicKey, syncproto.EnvelopeTarget{Aud: body.Aud, Dev: deviceID, Conn: conn.nonceS, AcceptsDeviceKind: issuer.Kind == syncproto.IssuerDevice},
 			now.UnixMilli(), now.UnixMilli(), true); !v.OK() {
 			logf("信封自驗失敗（%s）：%s", v.Step, v.Detail)
 			err = errTooLarge
 		}
 	}
 	if err != nil {
-		g.resultTo(bc, browserCID, "rejected", syncproto.CodeInvalid, "", nil)
+		g.resultToOrigin(o, "rejected", syncproto.CodeInvalid, "", nil)
 		g.draftRejected(draftID, text)
 		return
 	}
-	g.pending[cid] = &pendingCmd{cid: cid, browser: bc, browserCID: browserCID, name: cmd["cmd"].(string), deviceID: deviceID, created: now,
-		draftID: draftID, text: text}
+	g.pending[cid] = &pendingCmd{cid: cid, browser: o.bc, browserCID: o.cid, name: cmd["cmd"].(string), deviceID: deviceID, created: now,
+		draftID: draftID, text: text, peerDev: o.peerDev}
 	conn.enqueue(syncproto.MCommand, syncproto.CommandDelivery{CommandID: cid, Envelope: env})
-	g.s.st.audit("owner", "", "command.issued", deviceID, "ok", map[string]any{"cid": cid, "cmd": cmd["cmd"], "tier": tier.Level})
+	actor, detail := "owner", map[string]any{"cid": cid, "cmd": cmd["cmd"], "tier": tier.Level}
+	if o.peerDev != "" {
+		actor, detail["from"] = "device", o.peerDev
+	}
+	g.s.st.audit(actor, "", "command.issued", deviceID, "ok", detail)
 }
 
 type constError string
@@ -319,7 +348,29 @@ const errTooLarge = constError("信封太大")
 
 // resultTo 給發起的連線一則 commandResult；被拒時照條件另送 toast
 func (g *gateway) resultTo(bc *browserConn, browserCID, state, code, message string, tier *int) {
-	if bc == nil || browserCID == "" {
+	g.resultToOrigin(cmdOrigin{bc: bc, cid: browserCID}, state, code, message, tier)
+}
+
+// originSend 把一則網頁訊息送給發起者（瀏覽器直接送；另一台電腦以 PeerReply 送給它最新的連線）
+func (g *gateway) originSend(bc *browserConn, peerDev, cid string, msg map[string]any) {
+	if bc != nil {
+		bc.send(msg)
+	} else if peerDev != "" {
+		g.peerReply(peerDev, cid, msg)
+	}
+}
+
+func (g *gateway) originToast(o cmdOrigin, level, text string) {
+	if o.bc != nil {
+		o.bc.toast(level, text)
+	} else if o.peerDev != "" {
+		g.peerReply(o.peerDev, o.cid, map[string]any{"type": "toast", "level": level, "text": text})
+	}
+}
+
+// resultToOrigin：resultTo 的通用版
+func (g *gateway) resultToOrigin(o cmdOrigin, state, code, message string, tier *int) {
+	if (o.bc == nil && o.peerDev == "") || o.cid == "" {
 		return
 	}
 	var c, m any
@@ -329,13 +380,13 @@ func (g *gateway) resultTo(bc *browserConn, browserCID, state, code, message str
 	if message != "" {
 		m = message
 	}
-	bc.send(map[string]any{"type": "commandResult", "commandId": browserCID, "state": state, "code": c, "message": m, "tier": tier})
+	g.originSend(o.bc, o.peerDev, o.cid, map[string]any{"type": "commandResult", "commandId": o.cid, "state": state, "code": c, "message": m, "tier": tier})
 	if state != "done" {
 		text := message
 		if text == "" {
 			text = resultText(state, code)
 		}
-		bc.toast("error", text)
+		g.originToast(o, "error", text)
 	}
 }
 
@@ -383,9 +434,9 @@ func (g *gateway) commandResult(deviceID string, r syncproto.CommandResult) {
 	}
 	p.finishedAt = time.Now()
 	if !p.toasted {
-		g.resultTo(p.browser, p.browserCID, r.State, r.Code, truncate(r.Message, 1000), r.Tier)
-	} else if p.browser != nil {
-		p.browser.send(map[string]any{"type": "commandResult", "commandId": p.browserCID, "state": r.State, "code": nilIfBlank(r.Code), "message": nilIfBlank(r.Message), "tier": r.Tier})
+		g.resultToOrigin(cmdOrigin{bc: p.browser, peerDev: p.peerDev, cid: p.browserCID}, r.State, r.Code, truncate(r.Message, 1000), r.Tier)
+	} else {
+		g.originSend(p.browser, p.peerDev, p.browserCID, map[string]any{"type": "commandResult", "commandId": p.browserCID, "state": r.State, "code": nilIfBlank(r.Code), "message": nilIfBlank(r.Message), "tier": r.Tier})
 	}
 	if r.State != "done" {
 		g.draftRejected(p.draftID, p.text)
@@ -396,7 +447,7 @@ func (g *gateway) commandResult(deviceID string, r syncproto.CommandResult) {
 // commandOutput：指令執行後中樞回給「這個檢視」的網頁訊息，照白名單轉給發起的連線（指令結束後 30 秒內）
 func (g *gateway) commandOutput(deviceID string, o syncproto.CommandOutput) {
 	p := g.pending[o.CommandID]
-	if p == nil || p.deviceID != deviceID || p.browser == nil {
+	if p == nil || p.deviceID != deviceID || (p.browser == nil && p.peerDev == "") {
 		return
 	}
 	if !p.finishedAt.IsZero() && time.Since(p.finishedAt) > 30*time.Second {
@@ -427,7 +478,7 @@ func (g *gateway) commandOutput(deviceID string, o syncproto.CommandOutput) {
 	if typ == "toast" {
 		p.toasted = true
 	}
-	p.browser.send(msg)
+	g.originSend(p.browser, p.peerDev, p.browserCID, msg)
 }
 
 // expireCommands：電腦 100 秒內沒回結果就當成 unknown；結束 30 秒後忘掉
@@ -435,7 +486,7 @@ func (g *gateway) expireCommands(now time.Time) {
 	for cid, p := range g.pending {
 		if p.finishedAt.IsZero() && now.Sub(p.created) > 100*time.Second {
 			p.finishedAt = now
-			g.resultTo(p.browser, p.browserCID, "unknown", "", "", nil)
+			g.resultToOrigin(cmdOrigin{bc: p.browser, peerDev: p.peerDev, cid: p.browserCID}, "unknown", "", "", nil)
 		}
 		if !p.finishedAt.IsZero() && now.Sub(p.finishedAt) > 30*time.Second {
 			delete(g.pending, cid)

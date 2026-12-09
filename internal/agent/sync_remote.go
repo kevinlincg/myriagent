@@ -13,7 +13,7 @@ import (
 )
 
 // 遠端指令（docs/sync-protocol.md 14.4、14.6）：伺服器只是第一道，電腦是最後一道。依序：
-//   1. 信封（syncproto.VerifyEnvelope：版本、大小、釘選的伺服器身分簽章、嚴格解析、aud／dev／conn、cid、tier、伺服器時間、issuer、target）
+//   1. 信封（syncproto.VerifyEnvelope（這條連線接受 issuer.kind = browser 與 device，後者是 peer1）：版本、大小、釘選的伺服器身分簽章、嚴格解析、aud／dev／conn、cid、tier、伺服器時間、issuer、target）
 //   2. 去重（同一個 cid 至多執行一次；內容不同回 conflict）
 //   3. 型錄的路由與形狀（5a、5b）
 //   4. 對話是這台的（5c，not_owner）
@@ -129,7 +129,7 @@ func (r *syncRemote) execute(conn *syncConn, d *syncproto.CommandDelivery) (sync
 		return rejected(d.CommandID, syncproto.CodeInvalid, ""), nil
 	}
 	lower, upper, ok := conn.clock.Bounds(time.Now())
-	v := syncproto.VerifyEnvelope(&d.Envelope, d.CommandID, hub, syncproto.EnvelopeTarget{Aud: cfg.Server, Dev: cfg.DeviceID, Conn: conn.nonceS}, lower, upper, ok)
+	v := syncproto.VerifyEnvelope(&d.Envelope, d.CommandID, hub, syncproto.EnvelopeTarget{Aud: cfg.Server, Dev: cfg.DeviceID, Conn: conn.nonceS, AcceptsDeviceKind: true}, lower, upper, ok)
 	entry := map[string]any{"cid": d.CommandID}
 	if !v.OK() {
 		entry["step"], entry["code"], entry["detail"] = v.Step, v.Code, v.Detail
@@ -137,7 +137,7 @@ func (r *syncRemote) execute(conn *syncConn, d *syncproto.CommandDelivery) (sync
 		return rejected(d.CommandID, v.Code, ""), nil
 	}
 	body := v.Body
-	entry["issuer"] = body.Issuer.Label
+	entry["issuer"], entry["issuerKind"] = body.Issuer.Label, body.Issuer.Kind // kind 是 browser 或 device（另一台電腦經 PeerCmd，peer1）
 	var cmd map[string]any
 	_ = json.Unmarshal(body.Cmd, &cmd)
 	name, _ := cmd["cmd"].(string)

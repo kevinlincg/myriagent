@@ -28,6 +28,9 @@ type Config struct {
 	// TrustedProxies：放在反向代理（nginx 等）後面時，代理的位址（IP 或 CIDR）。只有來自這些位址的連線，
 	// 才採信 X-Forwarded-For 當用戶端位址（登入退避、配對限流、稽核都看它）；代理要自己覆寫這個標頭。預設空＝不信任。
 	TrustedProxies []string `json:"trustedProxies"`
+	// PeerControl：允許電腦對電腦的遠端操作（PeerCmd，sync-protocol 14.7）。安全決定：預設關閉；關閉時 PeerCmd 一律回 disabled。
+	// 各台電腦自己的遠端政策（Off／View／Control）在開啟之後照舊有效。
+	PeerControl bool `json:"peerControl"`
 
 	Version string `json:"-"`
 	Build   string `json:"-"`
