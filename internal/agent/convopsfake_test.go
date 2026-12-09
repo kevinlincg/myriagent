@@ -99,6 +99,12 @@ func fakeClaudeOps() {
 				} else {
 					ok(map[string]any{"canRewind": true, "filesChanged": []any{filepath.Join(cwd, "a.txt"), "/elsewhere/b.txt"}, "insertions": 4, "deletions": 1})
 				}
+			case "generate_session_title":
+				if os.Getenv("MYRIAGENT_FAKE_NOTITLE") != "" {
+					ok(map[string]any{})
+				} else {
+					ok(map[string]any{"title": "「修正報表日期」。"})
+				}
 			case "cancel_async_message":
 				u, _ := req["message_uuid"].(string)
 				cancelled := false
