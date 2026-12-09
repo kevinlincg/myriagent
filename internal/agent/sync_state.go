@@ -90,7 +90,7 @@ func init() {
 		if st == nil {
 			return nil
 		}
-		return map[string]any{"mode": "desktop", "deviceId": st["deviceId"], "devices": []any{}, "sync": st}
+		return map[string]any{"mode": "desktop", "deviceId": st["deviceId"], "devices": rosterDevices(h), "sync": st}
 	})
 	registerCommand("syncPair", func(h *Hub, v *View, c *Conv, msg map[string]any) {
 		if s := syncerOf(h); s != nil {

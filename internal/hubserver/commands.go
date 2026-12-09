@@ -47,7 +47,7 @@ func (g *gateway) handleCmd(bc *browserConn, cid string, cmd map[string]any) cmd
 		bc.send(g.initMsg(bc, bc.mode))
 		bc.send(g.controlMsg())
 		return cmdResult{Accepted: true}
-	case "layout", "monitor", "clientError":
+	case "layout", "clientError": // monitor 由 stats.go 登記（registerBrowserCmd）
 		if name == "clientError" {
 			logf("網頁錯誤：%v", truncate(str("message"), 500))
 		}
