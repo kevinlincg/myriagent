@@ -360,6 +360,9 @@ func (h *Hub) accountViews() []AccountView {
 			if h.hasPrograms(c) {
 				v.Sessions.Programs++
 			}
+			if h.hasBackgroundWork(c) {
+				v.Sessions.Background++
+			}
 		}
 		if v.Sessions.Programs > 0 {
 			v.Programs = h.accountPrograms(a.ID)
