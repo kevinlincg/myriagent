@@ -475,6 +475,8 @@ export class Composer {
     this.draftSync.flush(); // 分頁關了：還沒送的草稿馬上送
     this.draftSync.destroy();
     this.destroyed = true;
+    this.queueEditor?.dialog.close();
+    this.sendChoiceDialog?.close();
     live.delete(this);
     for (const c of this.uploads) inFlight.delete(c);
     this.sizeObs.disconnect();
@@ -752,7 +754,8 @@ export class Composer {
     // 依 id 保留每一列（與「×」鈕），只更新文字
     reconcile(this.queueList, q, (m) => m.id, (m) => {
       const x = iconButton('x', '取消這則排隊訊息', () => post({ cmd: 'cancelQueued', conversationId: this.conv.id, id: m.id }), 'sm');
-      const row = h('div', { class: 'queue-row' }, h('span', { class: 'queue-text' }), x);
+      const edit = iconButton('edit', '編輯這則排隊訊息', () => this.editQueued(m.id), 'sm');
+      const row = h('div', { class: 'queue-row' }, h('span', { class: 'queue-text' }), edit, x);
       updateQueueRow(row, m);
       if (this.queueShown) replayClass(row, 'fx-in', 700); // 剛排進來的那一列滑進來（打開對話時已經在的不動）
       return row;
@@ -765,6 +768,93 @@ export class Composer {
       setTimeout(() => row.remove(), QUEUE_LEAVE_MS);
     }
     this.queueShown = true;
+  }
+
+  /** 編輯佇列中的原訊息，不覆蓋目前輸入框，也不變更附件或順序。 */
+  editQueued(id) {
+    if (this.sendGate()) { toast('現在不能編輯排隊訊息，原因在輸入框下方', 'error'); return; }
+    if (this.queueEditor) { this.queueEditor.input.focus(); return; }
+    const current = this.state.queue.find((q) => q.id === id);
+    if (!current) { toast('這則訊息已離開佇列，無法編輯', 'error'); return; }
+    if (typeof current.editText !== 'string') { toast('請先更新這台電腦的 Myriagent，才能編輯排隊訊息', 'error'); return; }
+    const input = h('textarea', { class: 'input', rows: 6, value: current.editText, 'aria-label': '排隊訊息內容' });
+    input.style.width = '100%';
+    const cancel = h('button', { type: 'button', class: 'btn', text: '取消' });
+    const save = h('button', { type: 'button', class: 'btn primary', text: '儲存變更' });
+    const status = h('p', { class: 'confirm-detail', role: 'status', text: '' });
+    const editor = { id, input, save, cancel, status, requestId: null, timer: null, dialog: null };
+    const d = openDialog({ title: '編輯排隊訊息', body: h('div', null,
+      h('p', { class: 'confirm-detail', text: '只修改文字，原有附件與排隊順序會保留。' }), input, status),
+      footer: [cancel, save], width: 560, initialFocus: input, dismissable: false,
+      onClose: () => { clearTimeout(editor.timer); if (this.queueEditor === editor) this.queueEditor = null; } });
+    editor.dialog = d;
+    this.queueEditor = editor;
+    cancel.addEventListener('click', () => d.close());
+    save.addEventListener('click', () => {
+      if (this.sendGate()) { setText(status, '目前無法儲存，請保留文字，連線恢復後再試。'); return; }
+      if (this.destroyed || !this.state.queue.some((q) => q.id === id)) {
+        setText(status, '這則訊息已離開佇列，無法編輯；修改的文字仍在這裡，可先複製。');
+        return;
+      }
+      clearTimeout(editor.timer);
+      editor.submitted = input.value;
+      editor.requestId = nextRequestId('qe');
+      save.disabled = true; input.readOnly = true; cancel.disabled = true;
+      setText(status, '正在儲存…');
+      if (post({ cmd: 'editQueued', conversationId: this.conv.id, id, text: input.value, requestId: editor.requestId }) === null) {
+        save.disabled = false; input.readOnly = false; cancel.disabled = false;
+        setText(status, '沒有送出變更，文字仍在這裡，請稍後再試。');
+        return;
+      }
+      editor.timer = setTimeout(() => {
+        save.disabled = false; input.readOnly = false; cancel.disabled = false;
+        setText(status, '尚未確認是否儲存，請保留文字並查看佇列內容。');
+      }, 15000);
+    });
+  }
+
+  onEditQueuedResult(m) {
+    const e = this.queueEditor;
+    if (!e || e.id !== m.id || e.requestId !== m.requestId) return;
+    clearTimeout(e.timer);
+    e.input.readOnly = false; e.cancel.disabled = false;
+    if (m.ok) {
+      if (e.input.value === e.submitted) { e.dialog.close(); return; }
+      e.save.disabled = false;
+      setText(e.status, '上一份變更已儲存；還有新的修改尚未儲存。');
+      return;
+    }
+    e.save.disabled = false;
+    setText(e.status, (m.error || m.reason || '無法修改這則排隊訊息') + '；修改的文字仍在這裡，可先複製。');
+  }
+
+  /** 同一份 Mac／本機橋接同時提供新指令，舊遠端主機不保證認得模式。 */
+  explicitSendModes() {
+    return !isHub && !this.isReplica() && window.chrome?.webview?.localFileUploads === true;
+  }
+
+  /** 每次執行中送出都由使用者決定；取消不動輸入框或附件。 */
+  chooseSendMode(accept) {
+    if (this.sendChoiceOpen) return;
+    this.sendChoiceOpen = true;
+    const hasFiles = this.state.attachments.length > 0 || this.attachedUploads().length > 0;
+    const canSteer = this.steers() && !hasFiles;
+    const cancel = h('button', { type: 'button', class: 'btn', text: '取消' });
+    const queue = h('button', { type: 'button', class: 'btn primary', text: '排隊' });
+    const steer = h('button', { type: 'button', class: 'btn', text: '作為引導', disabled: !canSteer });
+    const reason = hasFiles ? '這則包含附件，目前只能排隊。' : !this.steers() ? '目前的代理不支援執行中引導。' : '';
+    let settled = false;
+    const d = openDialog({ title: '如何送出這則訊息？', body: h('div', null,
+      h('p', { text: '排隊：等這一輪完成後再送出。' }),
+      h('p', { text: '作為引導：補充或調整目前正在執行的工作。' }),
+      reason ? h('p', { class: 'confirm-detail', text: reason }) : null),
+      footer: [cancel, queue, steer], width: 500, initialFocus: queue,
+      onClose: () => { settled = true; this.sendChoiceOpen = false; this.sendChoiceDialog = null; } });
+    this.sendChoiceDialog = d;
+    cancel.addEventListener('click', () => d.close());
+    const choose = (mode) => { if (settled) return; settled = true; d.close(); if (!this.destroyed) accept(mode); };
+    queue.addEventListener('click', () => choose('queue'));
+    steer.addEventListener('click', () => { if (canSteer) choose('steer'); });
   }
 
   /** 待辦小面板：執行中時顯示最新一個 Plan 項目（內容沒變就不動 DOM） */
@@ -1347,7 +1437,7 @@ export class Composer {
     const enter = currentEnterMode() !== 'ctrl'; // 只有電腦關掉 Enter 送出時才提示 Ctrl+Enter（手機、平板沒開時用送出鈕，沒有按鍵可說）
     let p;
     if (hd && hd.accountMissing && !this.isReplica()) p = '這個對話的帳戶已被移除，請先更換帳戶';
-    else if (this.runningNow()) p = this.steers() ? '執行中，送出的訊息會直接插入這一輪，代理下一步就讀到' : '執行中，可以先輸入下一則訊息';
+    else if (this.runningNow()) p = this.explicitSendModes() ? '執行中，送出時可選擇排隊或作為引導' : '執行中，可先輸入下一則訊息；目前連線由主機決定排隊或引導';
     else if (this.queuePaused()) p = '佇列已暫停：按送出從第一則繼續，或輸入新的訊息';
     else p = enter ? '要代理做什麼？' : '要代理做什麼？（Ctrl+Enter 送出）';
     this.ta.placeholder = p;
@@ -1410,15 +1500,15 @@ export class Composer {
     if (armed && this.userTyping && !this.sendBtn.disabled && !this.sendBtn.hidden && !calmMotion()) replayClass(this.sendBtn, 'fx-armed', 620);
     const steer = running && this.steers();
     const sendTitle = enterSendTitle(currentEnterMode());
-    this.sendBtn.title = steer ? '插入這一輪（不等這一輪完成，代理下一步就讀到）' : running ? '加入佇列（這一輪完成後送出）' : resume ? '從佇列第一則繼續送出' : sendTitle;
+    this.sendBtn.title = running ? (this.explicitSendModes() ? '選擇排隊或作為引導' : '送出（目前連線由主機決定排隊或引導）') : resume ? '從佇列第一則繼續送出' : sendTitle;
     this.sendBtn.classList.toggle('queueing', running); // 不叫 queue：會套到佇列面板 .queue 的 margin、padding、虛線框（chat.css）
     this.sendBtn.classList.toggle('resume', resume);
-    const contTitle = continueTitle({ running, steers: steer, text: this.continueText() });
+    const contTitle = continueTitle({ running, steers: steer, chooseMode: this.explicitSendModes(), text: this.continueText() });
     if (this.contBtn.title !== contTitle) { this.contBtn.title = contTitle; this.contBtn.setAttribute('aria-label', contTitle); }
     this.contBtn.disabled = blocked || this.state.busy || this.clipboardPending > 0;
   }
 
-  send() {
+  send(sendMode) {
     if (this.clipboardPending > 0) { toast('圖片還在讀取中，請稍候再送出'); return; }
     this.voice.endDictation(); // 送出之後才到的辨識結果不再寫回輸入框
     const text = this.ta.value;
@@ -1434,8 +1524,9 @@ export class Composer {
       return;
     }
     if (!has) return;
-    if (this.holdForCacheWarning(() => this.send())) return;
-    if (!this.dispatch(text, ups)) return;
+    if (!sendMode && this.runningNow() && this.explicitSendModes()) { this.chooseSendMode((mode) => this.send(mode)); return; }
+    if (this.holdForCacheWarning(() => this.send(sendMode))) return;
+    if (!this.dispatch(text, ups, sendMode)) return;
     rememberInput(this.conv.id, text);
     noteSent(this.conv.id, text); // 草稿同步：別處傳來剛送出的這句時不填回輸入框（draftsync.js）
     this.hist = idleNav();
@@ -1463,10 +1554,11 @@ export class Composer {
    * 「繼續」鈕：送出設定的那一句，和打字送出一樣經 dispatch（附件、執行中插入或排隊、送出中、遠端追蹤都照舊）；
    * 輸入框的字與輸入紀錄不動
    */
-  sendContinue() {
+  sendContinue(sendMode) {
     if (this.sendGate()) { toast('現在不能送出，原因在輸入框下方', 'error'); return; }
-    if (this.holdForCacheWarning(() => this.sendContinue())) return;
-    if (!this.dispatch(this.continueText(), this.attachedUploads())) return;
+    if (!sendMode && this.runningNow() && this.explicitSendModes()) { this.chooseSendMode((mode) => this.sendContinue(mode)); return; }
+    if (this.holdForCacheWarning(() => this.sendContinue(sendMode))) return;
+    if (!this.dispatch(this.continueText(), this.attachedUploads(), sendMode)) return;
     replayClass(this.contBtn, 'fx-sent', 600); // 擴散一圈，同送出鈕（fx.css）
     this.conv.stickToBottom();
   }
@@ -1524,15 +1616,15 @@ export class Composer {
    * 送出一則（輸入框的 send 與對話欄的「重新送出」共用）：檢查附件與帳戶、送 send、先畫「送出中」（sendrules.js）、追蹤遠端的結果。
    * 回傳有沒有送出（沒送出時字留在原處）
    */
-  dispatch(text, ups) {
+  dispatch(text, ups, sendMode) {
     if (this.state.busy || this.clipboardPending > 0) { toast('附件還在處理中，請稍候再送出'); return false; }
     if (this.header && this.header.accountMissing) { toast('這個對話的帳戶已被移除，請先更換帳戶', 'error'); return false; }
     // 〔桌面遠端操作〕要在其他電腦開的新對話：帶 commandId（宿主組 conversationCreate 經伺服器送給那台，結果以 commandResult 回）
     const remoteDraft = !isHub && !!(this.header && this.header.isDraft && this.header.deviceId);
     // 送出前的狀態（post 之後宿主的回應可能已經改了輸入區）：附件數、執行中、能不能插入
     const files = this.state.attachments.length + ups.length;
-    const sending = showsSending({ text, files, running: this.runningNow(), steers: this.steers(), remote: isHub || this.isReplica() });
-    const id = post(Object.assign({ cmd: 'send', conversationId: this.conv.id, text }, remoteDraft ? { commandId: peerId() } : {}));
+    const sending = showsSending({ text, files, running: this.runningNow(), steers: sendMode === 'steer' || (!sendMode && this.steers()), remote: isHub || this.isReplica() });
+    const id = post(Object.assign({ cmd: 'send', conversationId: this.conv.id, text }, sendMode ? { sendMode } : {}, remoteDraft ? { commandId: peerId() } : {}));
     if (id === null) return false; // 〔遠端〕瀏覽器版沒送出（沒有連線、太大；傳輸層已提示）：字留著
     // 同樣的文字之前標成沒有送出的收掉；宿主的使用者訊息到之前先畫在對話欄
     if (this.conv.clearFailed) this.conv.clearFailed(text);
@@ -1548,9 +1640,10 @@ export class Composer {
    * 對話欄裡沒有送出的那則按「重新送出」：同樣的閘門；輸入框裡剛好是被退回的同一段字時一起清掉（免得之後又送一次）。
    * 附件照輸入區現在的（被拒時宿主把附件還回輸入區）
    */
-  resend(text) {
+  resend(text, sendMode) {
     if (this.sendGate()) { toast('現在不能送出，原因在輸入框下方', 'error'); return false; }
-    if (!this.dispatch(text, this.attachedUploads())) return false;
+    if (!sendMode && this.runningNow() && this.explicitSendModes()) { this.chooseSendMode((mode) => this.resend(text, mode)); return false; }
+    if (!this.dispatch(text, this.attachedUploads(), sendMode)) return false;
     noteSent(this.conv.id, text);
     if (this.ta.value.trim() === String(text || '').trim()) {
       this.ta.value = '';
@@ -2320,6 +2413,8 @@ function updateQueueRow(row, m) {
   const shown = mentionPlain(m.text);
   setText(t, shown || '（附件）');
   if (t.title !== shown) t.title = shown;
+  const edit = row.children[1];
+  if (edit) { edit.disabled = typeof m.editText !== 'string'; edit.title = edit.disabled ? '請先更新這台電腦的 Myriagent，才能編輯排隊訊息' : '編輯這則排隊訊息'; }
 }
 
 export function toneColor(tone) {

@@ -699,6 +699,7 @@ function handle(m) {
       break;
     // 沒有送出：對話欄裡那則標成沒有送出（桌面帶 reason），字照舊還回輸入框（輸入框是空的才還）
     case 'rewound': { flushConv(id); const cv = ws.getConv(id); if (cv) cv.composer.putBack(m.text || ''); break; }
+    case 'editQueuedResult': { const cv = ws.getConv(id); if (cv) cv.composer.onEditQueuedResult(m); break; }
     case 'steerCancelled': { flushConv(id); const cv = ws.getConv(id); if (cv) cv.composer.putBack(m.text || ''); break; }
     case 'sendRejected': { flushConv(id); const cv = ws.getConv(id); if (cv) { cv.failSending(m.text, failureOf({ reason: m.reason })); cv.restoreText(m.text); } break; }
     case 'peerUpload': if (!devfiles.onPeerUpload(m)) onPeerUpload(m); break; // 〔桌面遠端操作〕宿主代傳的上傳結果（composer.js）
