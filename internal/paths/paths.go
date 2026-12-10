@@ -20,6 +20,12 @@ func DataRoot(flag string) string {
 	if runtime.GOOS == "darwin" {
 		return filepath.Join(home, "Library", "Application Support", "Myriagent")
 	}
+	if runtime.GOOS == "windows" {
+		if la := os.Getenv("LOCALAPPDATA"); la != "" {
+			return filepath.Join(la, "Myriagent")
+		}
+		return filepath.Join(home, "AppData", "Local", "Myriagent")
+	}
 	if x := os.Getenv("XDG_DATA_HOME"); x != "" {
 		return filepath.Join(x, "myriagent")
 	}

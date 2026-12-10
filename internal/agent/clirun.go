@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -39,7 +38,7 @@ func runShort(ctx context.Context, path string, args []string, env []string, dir
 	cmd := exec.Command(path, args...)
 	cmd.Env = env
 	cmd.Dir = dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setProcGroup(cmd)
 	var out, errb bytes.Buffer
 	cmd.Stdout = &limitedWriter{w: &out, n: 4 << 20}
 	cmd.Stderr = &limitedWriter{w: &errb, n: 1 << 20}
@@ -68,13 +67,6 @@ func runShort(ctx context.Context, path string, args []string, env []string, dir
 	}
 }
 
-func killGroup(cmd *exec.Cmd) {
-	if cmd.Process == nil {
-		return
-	}
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	_ = cmd.Process.Kill()
-}
 
 // limitedWriter：超過上限就丟掉（仍排空管線，子程序不會卡住）
 type limitedWriter struct {
@@ -158,7 +150,7 @@ func startRPC(name, path string, args, env []string, dir string, jsonrpc bool) (
 	cmd := exec.Command(path, args...)
 	cmd.Env = env
 	cmd.Dir = dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setProcGroup(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

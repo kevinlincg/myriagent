@@ -17,7 +17,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -158,7 +157,7 @@ func Start(o Options, onMessage func(*Message), onExit func(err error, stderr st
 	cmd := exec.Command(o.Executable, o.Args...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // 自己一個程序群組：結束時連子程序一起
+	setProcGroup(cmd) // 自己一個程序群組：結束時連子程序一起
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -339,22 +338,11 @@ func (c *Conn) Close(grace time.Duration) {
 		return
 	case <-time.After(grace):
 	}
-	c.signal(syscall.SIGTERM)
-	select {
-	case <-c.done:
-	case <-time.After(3 * time.Second):
-		c.signal(syscall.SIGKILL)
-	}
+	terminateProcGroup(c.cmd, c.done)
 }
 
 // Kill 立刻結束整個程序群組（停止後代理沒有回應）
-func (c *Conn) Kill() { c.signal(syscall.SIGKILL) }
-
-func (c *Conn) signal(sig syscall.Signal) {
-	if p := c.cmd.Process; p != nil {
-		_ = syscall.Kill(-p.Pid, sig)
-	}
-}
+func (c *Conn) Kill() { killProcGroupNow(c.cmd) }
 
 // Pid 程序的 PID
 func (c *Conn) Pid() int {
