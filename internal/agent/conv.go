@@ -284,6 +284,7 @@ func (h *Hub) header(c *Conv) Header {
 	h.codexHeader(c, &hd)                                                             // codexctl.go
 	h.fillConvOps(c, &hd)
 	hd.Restart = h.renderRestart(c)
+	hd.ConversationSync = h.conversationSyncView(c)
 	return hd
 }
 
