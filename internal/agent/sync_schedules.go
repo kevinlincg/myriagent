@@ -57,7 +57,7 @@ func (s *syncer) schedulesLoop(ctx context.Context, c *syncConn) {
 		s.h.mu.Lock()
 		var snapshot map[string]any
 		if s.h.sched != nil && s.h.sched.scan != nil {
-			snapshot = syncproto.ScheduleSnapshot(s.h.renderSchedules())
+			snapshot = s.h.scheduleSyncSnapshot(s)
 		}
 		s.h.mu.Unlock()
 		if snapshot == nil || syncproto.CheckScheduleSnapshot(snapshot) != nil {
@@ -82,4 +82,47 @@ func (s *syncer) schedulesLoop(ctx context.Context, c *syncConn) {
 		return true, true
 	}
 	runTallyPublisher(ctx, tallyViewOf(s.h).scheduleKick, syncproto.SchedulePublishInterval, send)
+}
+
+// 本機排程使用本機 id；離開這台之前才改成同步對話 id，避免其他電腦編輯時誤選對話。
+// 呼叫時持有 h.mu；ScheduleSnapshot 已複製，不會改到本機排程頁。
+func (h *Hub) scheduleSyncSnapshot(s *syncer) map[string]any {
+	s.mu.Lock()
+	own := ""
+	if s.cfg != nil {
+		own = s.cfg.DeviceID
+	}
+	s.mu.Unlock()
+	if own == "" || h.sched == nil || h.sched.scan == nil {
+		return nil
+	}
+	snapshot := syncproto.ScheduleSnapshot(h.renderSchedules())
+	h.scheduleWireLinks(snapshot, own)
+	return snapshot
+}
+func (h *Hub) scheduleWireLinks(value any, own string) {
+	switch v := value.(type) {
+	case map[string]any:
+		for k, x := range v {
+			if k == "conversationId" {
+				if local, ok := x.(string); ok {
+					c := h.convs[local]
+					if c != nil && !c.Meta.IsDraft && !c.Meta.Ephemeral {
+						v[k] = syncproto.ServerConversationID(own, local)
+					} else {
+						v[k] = nil
+					}
+				}
+			} else {
+				h.scheduleWireLinks(x, own)
+			}
+		}
+		if _, ok := v["conversationExists"]; ok && v["conversationId"] == nil {
+			v["conversationExists"] = false
+		}
+	case []any:
+		for _, x := range v {
+			h.scheduleWireLinks(x, own)
+		}
+	}
 }

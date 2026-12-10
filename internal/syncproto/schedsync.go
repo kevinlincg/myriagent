@@ -142,11 +142,11 @@ func ScheduleSnapshot(local map[string]any) map[string]any {
 		}
 		o := objectPick(t, strings.Fields("id label when cron at folder enabled done newConversation conversationId conversationTitle conversationExists provider nextAt createdAt")...)
 		text, _ := t["text"].(string)
-		short := text
-		if r := []rune(text); len(r) > 300 {
+		// 先遮蔽完整原文，避免金鑰橫跨截斷界線時只露出前綴。
+		short := RedactSchedule(text)
+		if r := []rune(short); len(r) > 300 {
 			short = string(r[:300]) + "…"
 		}
-		short = RedactSchedule(short)
 		o["text"], o["textPartial"] = short, short != text
 		o["upcoming"] = firstList(t["upcoming"], 48)
 		if m, ok := t["createdBy"].(map[string]any); ok {

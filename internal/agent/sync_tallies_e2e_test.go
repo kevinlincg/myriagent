@@ -176,6 +176,20 @@ func TestRemoteTimedEditKeepsOriginalText(t *testing.T) {
 	id := f.h.sched.timed[0].ID
 	original := f.h.sched.timed[0].Text
 	f.h.mu.Unlock()
+	f.h.mu.Lock()
+	f.h.sched.scan = &schedules.Scan{}
+	snapshot := f.h.scheduleSyncSnapshot(f.s)
+	wire := snapshot["timed"].([]any)[0].(map[string]any)["conversationId"]
+	if wire != f.conv {
+		f.h.mu.Unlock()
+		t.Fatalf("排程對話必須是同步 id：%v", wire)
+	}
+	if f.h.renderTimed()[0].(map[string]any)["conversationId"] != f.id {
+		f.h.mu.Unlock()
+		t.Fatal("上傳不應改掉本機排程 id")
+	}
+	f.h.mu.Unlock()
+	cmd["conversation"] = wire
 	cmd["id"] = id
 	delete(cmd, "text")
 	cmd["whenValue"] = "10:00"
@@ -347,5 +361,41 @@ func TestTallyUpdateRejectsOldConnectionAndUnpairStopsDecoration(t *testing.T) {
 	h.mu.Unlock()
 	if entry["here"] != nil || entry["today"].(tokenDay).Input != 11 {
 		t.Fatalf("解除配對應只顯示本機：%v", entry)
+	}
+}
+
+func TestScheduleWireLinksNestedAndUnpublished(t *testing.T) {
+	h, _ := newTestHub(t)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	own := "d_0000000000000000000000000A"
+	local := "local-conversation"
+	h.convs[local] = &Conv{Meta: ConvMeta{ID: local}}
+	h.convs["draft"] = &Conv{Meta: ConvMeta{ID: "draft", IsDraft: true}}
+	h.convs["temporary"] = &Conv{Meta: ConvMeta{ID: "temporary"}}
+	h.convs["temporary"].Meta.Ephemeral = true
+	nested := map[string]any{}
+	for _, key := range []string{"provenance", "management", "createdBy", "lastDiagnosis"} {
+		nested[key] = map[string]any{"conversationId": local}
+	}
+	nested["runs"] = []any{map[string]any{"conversationId": local}}
+	nested["timed"] = []any{map[string]any{"conversationId": "draft", "conversationExists": true}, map[string]any{"conversationId": "temporary"}, map[string]any{"conversationId": "deleted"}}
+	h.scheduleWireLinks(nested, own)
+	for _, key := range []string{"provenance", "management", "createdBy", "lastDiagnosis"} {
+		if nested[key].(map[string]any)["conversationId"] != syncproto.ServerConversationID(own, local) {
+			t.Fatalf("%s 未換成同步 id", key)
+		}
+	}
+	if nested["runs"].([]any)[0].(map[string]any)["conversationId"] != syncproto.ServerConversationID(own, local) {
+		t.Fatal("runs 未換成同步 id")
+	}
+	for _, v := range nested["timed"].([]any) {
+		m := v.(map[string]any)
+		if m["conversationId"] != nil {
+			t.Fatal("草稿、暫存或已刪對話不能產生失效的同步連結")
+		}
+	}
+	if nested["timed"].([]any)[0].(map[string]any)["conversationExists"] != false {
+		t.Fatal("未上傳對話不能顯示成可開啟")
 	}
 }
