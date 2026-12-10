@@ -2,6 +2,7 @@ package hubserver
 
 import (
 	"encoding/json"
+	"github.com/kevinlincg/myriagent/internal/syncproto"
 	"net/http"
 	"time"
 )
@@ -64,3 +65,6 @@ var outputRewriters = map[string]func(g *gateway, deviceID string, msg map[strin
 func registerOutputRewriter(cmd string, f func(g *gateway, deviceID string, msg map[string]any) (map[string]any, bool)) {
 	outputRewriters[cmd] = f
 }
+
+// convItemHooks 在項目交易成功後、持有 g.mu 時執行（供媒體索引）。
+var convItemHooks []func(g *gateway, deviceID, conversationID string, msg *syncproto.ConvSync)

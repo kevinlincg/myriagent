@@ -274,7 +274,7 @@ func (h *Hub) newConversation(v *View, accountID string, paneID any) {
 
 func (h *Hub) send(v *View, c *Conv, text string) {
 	text = strings.TrimRight(text, " \t\r\n")
-	if strings.TrimSpace(text) == "" && !c.hasPendingAttachments() {
+	if strings.TrimSpace(text) == "" && !c.hasAttachmentsFor(v) {
 		// 空送：佇列暫停時從第一則接著送
 		if !c.running && len(c.queue) > 0 {
 			next := c.queue[0]
@@ -301,7 +301,7 @@ func (h *Hub) send(v *View, c *Conv, text string) {
 			h.saveSettings()
 		}
 	}
-	atts := c.takePendingAttachments() // 輸入區的附件跟著這一則走（attachcmds.go）
+	atts := c.takeAttachmentsFor(v) // 遠端送出保留本機待送附件
 	if c.running {
 		if len(atts) == 0 && h.trySteer(c, text) { // 執行中直接插進這一輪（steer.go）；帶附件的不插
 			return
