@@ -162,6 +162,18 @@ func fakeCodex() {
 			if !running || str(params, "expectedTurnId") != curTurn || str(params, "threadId") != curThread {
 				replyErr("目標輪次已結束")
 			} else {
+				// 隔離測試：模擬已接受引導，但輪次先結束、RPC 回覆稍後才送達。
+				if gate := os.Getenv("MYRIAGENT_FAKE_CODEX_STEER_ACK_GATE"); gate != "" {
+					complete("completed", "")
+					_ = os.WriteFile(gate+".ready", []byte("accepted"), 0600)
+					deadline := time.Now().Add(10 * time.Second)
+					for time.Now().Before(deadline) {
+						if _, err := os.Stat(gate + ".release"); err == nil {
+							break
+						}
+						time.Sleep(time.Millisecond)
+					}
+				}
 				reply(map[string]any{"turnId": curTurn})
 			}
 		case "turn/interrupt":

@@ -17,6 +17,9 @@ func TestQueueCommandShapesAndTier(t *testing.T) {
 	if err := CheckShape(edit); err != nil {
 		t.Fatal(err)
 	}
+	if !OutputAllowed("send", "sendAccepted") {
+		t.Fatal("先前脈絡已接受的回覆必須可轉送")
+	}
 	if !OutputAllowed("editQueued", "editQueuedResult") {
 		t.Fatal("遠端編輯ACK必須可回傳")
 	}
