@@ -49,6 +49,7 @@ export function continuePreview(text) {
  */
 export function continueTitle(o = {}) {
   const say = '「' + continuePreview(o.text) + '」';
+  if (o.running && o.chooseMode) return '繼續：選擇排隊或作為引導，送出' + say;
   if (o.running && o.steers) return '繼續：把' + say + '插入這一輪';
   if (o.running) return '繼續：把' + say + '加入佇列（這一輪完成後送出）';
   return '繼續：送出' + say;

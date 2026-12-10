@@ -143,8 +143,8 @@ test('繼續鈕：送出使用者指定的原文；說明跟著執行中、能�
   assert.equal(S.CONTINUE_TEXT, '進度如何呢如果還沒做完就繼續');
   assert.equal(S.continueTitle(), '繼續：送出「進度如何呢如果還沒做完就繼續」');
   assert.equal(S.continueTitle({ running: false, steers: true }), '繼續：送出「進度如何呢如果還沒做完就繼續」');
-  assert.equal(S.continueTitle({ running: true, steers: true }), '繼續：把「進度如何呢如果還沒做完就繼續」插入這一輪');
-  assert.equal(S.continueTitle({ running: true, steers: false }), '繼續：把「進度如何呢如果還沒做完就繼續」加入佇列（這一輪完成後送出）');
+  assert.equal(S.continueTitle({ running: true, steers: true, chooseMode: true }), '繼續：選擇排隊或作為引導，送出「進度如何呢如果還沒做完就繼續」');
+  assert.equal(S.continueTitle({ running: true, steers: false, chooseMode: true }), '繼續：選擇排隊或作為引導，送出「進度如何呢如果還沒做完就繼續」');
   // 繼續鈕送的是一般的 send：閒置時照樣先畫「送出中」
   assert.equal(S.showsSending({ text: S.CONTINUE_TEXT }), true);
 });
@@ -167,7 +167,7 @@ test('繼續鈕的自訂指令：去頭尾空白、空的用預設、太長截�
   assert.equal(S.continuePreview('字'.repeat(41)), '字'.repeat(40) + '…');
   assert.equal(S.continuePreview(String.fromCodePoint(0x1f600).repeat(41)), String.fromCodePoint(0x1f600).repeat(40) + '…', '以字元算、不切開代理字元對');
   assert.equal(S.continueTitle({ text: '做完了嗎' }), '繼續：送出「做完了嗎」');
-  assert.equal(S.continueTitle({ running: true, steers: true, text: '做完了嗎' }), '繼續：把「做完了嗎」插入這一輪');
+  assert.equal(S.continueTitle({ running: true, steers: true, chooseMode: true, text: '做完了嗎' }), '繼續：選擇排隊或作為引導，送出「做完了嗎」');
   assert.equal(S.continueTitle({ text: '  ' }), '繼續：送出「進度如何呢如果還沒做完就繼續」', '空的用預設');
 });
 
