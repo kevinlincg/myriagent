@@ -30,9 +30,9 @@ import { createVoiceMessage } from './voicemsg.js';
 import { LEDS, LED_LABEL, LED_HOLD_MS, LED_HOLD_CALM_MS, ledPulse, ledTitle, CPU_WAVE_STEP, CPU_WAVE_HEIGHT, CPU_WAVE_CANVAS, CPU_STALE_MS, CPU_SLOW_DRAW_MS, cpuOf, pushCpu, cpuWaveScale, cpuWavePoints, cpuColor, cpuSlideFrom, cpuSlideMs, cpuText, cpuTitle, memOf, memText } from './activityrules.js';
 import { styleLabel, styleMenu, showStyle, agentLocked, defaultAgentDesc, steeredLabel, canReadSteerNow, modelSwitchView, modelLimitView, claudeTermsView, agentChipShown, styleChipShown, claudeMenuEntries, cacheResumeWarning, quotaWaitView, cacheCountdown, quotaWaitCells } from './claudeoptrules.js';
 
+import { clipboardFiles, preferClipboardText, registerClipboardTarget } from './clipboardrules.js';
+
 const MAX_PASTE = 30 * 1024 * 1024;
-/** Chromium 把剪貼簿裡的點陣圖（截圖、Office 複製時附帶的 CF_DIB）包成這個檔名的 image/png */
-const CLIPBOARD_IMAGE_NAME = 'image.png';
 /** 與 chat.css 的 .cinput min-height 相同 */
 const MIN_INPUT_HEIGHT = 46;
 const ATTACH_TITLE = '附加檔案（圖片、影片、文件）';
@@ -279,6 +279,8 @@ export class Composer {
     });
     this.busyEl = h('div', { class: 'cbusy', hidden: true }, spinner(), h('span', { class: 'cbusy-text' }));
     this.ta = h('textarea', { class: 'cinput', rows: 1, spellcheck: 'false', 'aria-label': '訊息' });
+    this.clipboardPending = 0;
+    this.removeClipboardTarget = registerClipboardTarget(this.ta, (file) => { this.injectFx(); return this.pasteFiles([file]); }, window, document, (delta) => this.clipboardBusy(delta));
     this.attachBtn = iconButton('paperclip', ATTACH_TITLE, () => this.attach());
     this.attachBtn.dataset.field = 'attach';
     this.atBtn = iconButton('at', '提及 AI 帳戶或檔案（@）', () => this.insertAt(), 'at');
@@ -463,6 +465,7 @@ export class Composer {
   }
 
   destroy() {
+    this.removeClipboardTarget();
     // 分頁關了：還在上傳的中止（不在背景一路傳完、佔掉伺服器的待處理額度，合併前審查 PERF-2），也不再加進輸入區
     // （已附加的留在 sessionStorage，再開這個對話時還原）
     this.cancelUploads(this.uploads);
@@ -1400,7 +1403,7 @@ export class Composer {
     this.updateAttach();
     this.stopBtn.hidden = !running;
     this.sendBtn.hidden = running && !has;
-    this.sendBtn.disabled = blocked || (!has && !resume) || this.state.busy;
+    this.sendBtn.disabled = blocked || (!has && !resume) || this.state.busy || this.clipboardPending > 0;
     // 上膛：從沒有東西可送變成有、而且是使用者剛打的字（fxrules.sendArmed）——送出鈕外面一圈方框收進來一次
     const armed = sendArmed(this.hadContent, has);
     this.hadContent = has;
@@ -1412,10 +1415,11 @@ export class Composer {
     this.sendBtn.classList.toggle('resume', resume);
     const contTitle = continueTitle({ running, steers: steer, text: this.continueText() });
     if (this.contBtn.title !== contTitle) { this.contBtn.title = contTitle; this.contBtn.setAttribute('aria-label', contTitle); }
-    this.contBtn.disabled = blocked || this.state.busy;
+    this.contBtn.disabled = blocked || this.state.busy || this.clipboardPending > 0;
   }
 
   send() {
+    if (this.clipboardPending > 0) { toast('圖片還在讀取中，請稍候再送出'); return; }
     this.voice.endDictation(); // 送出之後才到的辨識結果不再寫回輸入框
     const text = this.ta.value;
     // 〔遠端〕網頁上傳、已加進輸入區的附件：只附檔不打字也能送（電腦送出這些附件）；送出完成（done）才清掉這些晶片
@@ -1521,7 +1525,7 @@ export class Composer {
    * 回傳有沒有送出（沒送出時字留在原處）
    */
   dispatch(text, ups) {
-    if (this.state.busy) { toast('附件還在處理中，請稍候再送出'); return false; }
+    if (this.state.busy || this.clipboardPending > 0) { toast('附件還在處理中，請稍候再送出'); return false; }
     if (this.header && this.header.accountMissing) { toast('這個對話的帳戶已被移除，請先更換帳戶', 'error'); return false; }
     // 〔桌面遠端操作〕要在其他電腦開的新對話：帶 commandId（宿主組 conversationCreate 經伺服器送給那台，結果以 commandResult 回）
     const remoteDraft = !isHub && !!(this.header && this.header.isDraft && this.header.deviceId);
@@ -1928,23 +1932,42 @@ export class Composer {
   // ───── 貼上與拖放 ─────
   onPaste(e) {
     const dt = e.clipboardData;
-    const files = Array.from((dt && dt.files) || []);
+    const files = clipboardFiles(dt);
     if (!files.length) return;
     // Excel、PowerPoint、OneNote 複製時，剪貼簿除了文字還有系統合成的點陣圖：有文字就照常貼上文字，不改成附加圖片。
     // 只有圖片（截圖、複製圖片）或檔案總管複製的檔案才附加
-    if (files.every((f) => /^image\//.test(f.type) && f.name === CLIPBOARD_IMAGE_NAME) && (dt.getData('text/plain') || '').trim()) return;
+    if (preferClipboardText(dt, files)) return;
     e.preventDefault();
+    this.pasteFiles(files);
+  }
+
+  clipboardBusy(delta) {
+    this.clipboardPending = Math.max(0, (this.clipboardPending || 0) + delta);
+    if (this.sendBtn && !this.destroyed) this.updateSend();
+  }
+
+  pasteFiles(files) {
+    if (this.destroyed) return Promise.resolve();
     // 〔遠端〕瀏覽器版與桌面可以操作的副本：圖片與其他檔案一律上傳（瀏覽器版沒有 30 MB 的貼上限制，上限是 E4 的 1 GB）
     if (this.remoteUploads()) { this.uploadFiles(files); return; }
+    this.clipboardBusy(1);
+    const reads = [];
     const images = files.filter((f) => /^image\//.test(f.type));
     const others = files.filter((f) => !/^image\//.test(f.type));
     for (const f of images) {
       if (f.size > MAX_PASTE) { toast('貼上的圖片超過 30 MB，請改用迴紋針附加', 'error'); continue; }
-      const r = new FileReader();
-      r.onload = () => post({ cmd: 'pasteImage', conversationId: this.conv.id, dataUrl: r.result, name: f.name || '貼上的圖片.png' });
-      r.readAsDataURL(f);
+      reads.push(new Promise((resolve) => {
+        const r = new FileReader();
+        r.onload = () => {
+          try { if (!this.destroyed) post({ cmd: 'pasteImage', conversationId: this.conv.id, dataUrl: r.result, name: f.name || '貼上的圖片.png' }); }
+          finally { resolve(); }
+        };
+        r.onerror = r.onabort = () => { toast('讀取貼上的圖片失敗，請再貼一次', 'error'); resolve(); };
+        try { r.readAsDataURL(f); } catch { r.onerror(); }
+      }));
     }
     if (others.length) this.addFiles(others);
+    return Promise.all(reads).finally(() => this.clipboardBusy(-1));
   }
 
   addFiles(files) {
@@ -1963,6 +1986,7 @@ export class Composer {
       // 〔桌面遠端操作〕不能操作的副本：說明原因（宿主照舊擋下）
       const blocked = !isHub && this.isReplica() && this.conv.attachGate ? this.conv.attachGate() : null;
       if (blocked && !blocked.enabled) { toast(blocked.reason || '現在不能附加檔案', 'error'); return; }
+      if (window.chrome?.webview?.localFileUploads === true) { this.fileInput.click(); return; }
       post({ cmd: 'attach', conversationId: this.conv.id });
       return;
     }
