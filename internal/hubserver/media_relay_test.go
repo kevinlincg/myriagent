@@ -157,3 +157,14 @@ func TestMediaListThumbCacheBounded(t *testing.T) {
 		t.Fatal("抽屜快取只淘汰最舊list，不淘汰item正本")
 	}
 }
+
+func TestMediaMissingLimit(t *testing.T) {
+	for _, tc := range []struct {
+		v    string
+		want int
+	}{{"", 200}, {"invalid", 200}, {"-1", 200}, {"0", 1}, {"201", 200}, {"1", 1}} {
+		if got := mediaMissingLimit(tc.v); got != tc.want {
+			t.Fatalf("limit %q = %d want %d", tc.v, got, tc.want)
+		}
+	}
+}
