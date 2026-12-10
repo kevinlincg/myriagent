@@ -47,6 +47,17 @@ Mac 另有一層很薄的視窗程式（WKWebView 開 agent 的網址）；Linux
   macOS 的系統呼叫用 `golang.org/x/sys/unix` 或 `syscall`；需要 Objective-C 的（視窗、螢幕擷取）放在 Mac 視窗程式或 desk 的 Swift 小程式裡。
 - `go vet ./...`、`go test -race ./...` 要過；CI 在 Linux 與 macOS 都跑（`.github/workflows/go.yml`）。
 
+## 2026-12-10 接續狀態
+
+Claude 因額度中斷後，從本機 session 與 worktree 接續，保留所有未提交內容。
+第二波細目與來源在 [wave2-plan.md](wave2-plan.md)。
+
+- 已整合：同步註冊接縫、CLI 熱更新、額度用完自動換帳戶、其他代理的對話匯入、電腦狀態與裝置清單、回收區與對話同步政策。
+- 收尾中：`w2-la`（邏輯帳戶／共享用量）、`w2-media`（上傳／媒體轉送／縮圖）、`w2-peer`（桌面發起遠端指令）。各包完成後再整合進 `go`。
+- 下一項：token 與排程同步，接著才是裝置間檔案傳輸、版面同步、遠端登入與協作人。
+- 已確認決策：共享用量要做；媒體用短效存取 token；hub schema 升版前先備份；電腦互控與協作人登入在真實 hub 預設關閉。
+- 推送與部署：本機 `go` 有重寫過的歷史；推送若需 `force-with-lease` 要先確認。新版 hub 部署也要先確認，部署前備份主機資料庫。
+
 ## 工作分配與狀態
 
 | # | 範圍 | C# 來源 | 狀態 |
