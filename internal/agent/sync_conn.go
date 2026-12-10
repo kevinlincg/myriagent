@@ -29,6 +29,7 @@ type syncConn struct {
 	deviceID string
 	nonceS   string
 	clock    syncproto.ServerClock
+	features map[string]bool // Hello 雙方都宣告的功能；交握後唯讀
 }
 
 func (c *syncConn) HandleCall(context.Context, string, json.RawMessage) (any, error) {
@@ -210,6 +211,14 @@ func (s *syncer) connectOnce(ctx context.Context) error {
 		s.token = pr.TokenRotation
 		s.saveTokenLocked()
 		s.mu.Unlock()
+	}
+	conn.features = make(map[string]bool)
+	for _, offered := range hello.Features {
+		for _, accepted := range hr.Features {
+			if offered == accepted {
+				conn.features[offered] = true
+			}
+		}
 	}
 	conn.nonceS = hr.NonceS
 	conn.clock = syncproto.ServerClock{ServerTime: hr.ServerTime, Sent: sent, Received: recv}
