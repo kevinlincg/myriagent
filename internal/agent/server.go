@@ -32,9 +32,10 @@ const cookieName = "myriagent_t"
 // server 在本機提供介面網頁與 /ws：只聽 127.0.0.1，另以存在資料夾的權杖擋掉同一台電腦上其他網頁的跨站請求
 // （第一次以 /?t=<權杖> 打開，之後靠 cookie）。
 type server struct {
-	hub   *Hub
-	token string
-	web   fs.FS
+	hub          *Hub
+	token        string
+	web          fs.FS
+	localUploads localUploadSessions
 }
 
 func loadToken(root string) (string, error) {
@@ -60,7 +61,7 @@ func newServer(hub *Hub, token string) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &server{hub: hub, token: token, web: sub}, nil
+	return &server{hub: hub, token: token, web: sub, localUploads: localUploadSessions{views: map[string]*View{}}}, nil
 }
 
 func (s *server) authorized(r *http.Request) bool {
@@ -91,6 +92,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.URL.Path == "/local-upload":
+		s.serveLocalUpload(w, r)
 	case r.URL.Path == "/ws":
 		s.serveWS(w, r)
 	case r.URL.Path == "/bridge.js":
@@ -169,6 +172,11 @@ func (s *server) serveWS(w http.ResponseWriter, r *http.Request) {
 		return conn.Write(wctx, websocket.MessageText, b)
 	})
 	defer s.hub.removeView(v)
+	uploadToken, forgetUpload := s.registerLocalUpload(v)
+	defer forgetUpload()
+	s.hub.mu.Lock()
+	s.hub.sendTo(v, map[string]any{"type": "localBridge", "uploadToken": uploadToken})
+	s.hub.mu.Unlock()
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
