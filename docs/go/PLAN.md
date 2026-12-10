@@ -77,3 +77,11 @@ Claude 因額度中斷後，從本機 session 與 worktree 接續，保留所有
 W2-LA 已補上帳戶目錄、身分比對、在這台登入的宣告與共享用量。原有推得的 `la_` 識別碼保留為第一個連結的邏輯帳戶；同身分的其他電腦加入它。每個邏輯帳戶由一台電腦查官方用量，其餘重用；查詢者離線後重派，電腦與 hub 斷線五分鐘後恢復本機查詢。宣告和已確認的組織身分只存 `sync/account-links.json`，不存憑證。
 
 同步擴充可用 `syncLogicalIDOf(s, localAccountID)`；hub 可用 `g.logicalOf(deviceID, localAccountID)` 與 `g.localAccountOn(logicalAccountID, deviceID)`。只在其他電腦登入的帳戶顯示為 `remoteOnly`，不再回送到 hub 的本機帳戶 State。
+
+### 版面同步（Go 的單視窗版本）
+
+`deviceLayout` 匯出主視窗的窗格與正式對話分頁，草稿與臨時對話不發布。
+`layoutApply`／`layoutRestore` 先向網頁要未送出文字、保存上一份版面，再以 `init` 重建工作區。
+Go 的 `init.layoutSyncRequest` 是這次重建的識別，網頁在套用 `init` 後送 `layoutReady {requestId}`；確認前不收舊頁面的 `layout`，最多保留 30 秒。
+有文字或附件的草稿會列在 `restoredDrafts`，並立即補送完整 `conversation`。
+目前只取來源的第一個視窗；其他電腦的對話副本尚未移植，這台無法對應的分頁會略過，窗格排列仍會套用。

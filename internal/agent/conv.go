@@ -332,7 +332,7 @@ func (h *Hub) conversationMsg(c *Conv, paneID any) map[string]any {
 	}
 	return map[string]any{
 		"type": "conversation", "conversationId": c.Meta.ID, "paneId": paneID, "header": h.header(c),
-		"items": items, "hasMore": hasMore, "composer": c.composer(), "draft": nil,
+		"items": items, "hasMore": hasMore, "composer": c.composer(), "draft": h.layoutDraft(c),
 	}
 }
 

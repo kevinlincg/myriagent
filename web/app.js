@@ -601,7 +601,9 @@ function handle(m) {
   // 〔遠端〕已載入的對話跟不上（liverules.staleViewStep）：記下收到這個對話的訊息的時間（收到的當下，不是套用時）
   if (isHub && id && STALE_WATCH_TYPES.has(m.type)) { const cv = ws.getConv(id); if (cv) cv.noteHostMessage(Date.now()); }
   switch (m.type) {
-    case 'init': liveRv.clear(); heldWhileDragging.clear(); remoteDesk.onReconnect(); onInit(m); break;
+    case 'init': liveRv.clear(); heldWhileDragging.clear(); remoteDesk.onReconnect(); onInit(m);
+      if (typeof m.layoutSyncRequest === 'string') post({ cmd: 'layoutReady', requestId: m.layoutSyncRequest });
+      break;
     case 'accounts':
       setAccounts(m.accounts);
       refreshQuickChat();
