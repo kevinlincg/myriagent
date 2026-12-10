@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -207,14 +208,23 @@ func TestTallyPublisherCoalescesAndCancels(t *testing.T) {
 		defer close(done)
 		runTallyPublisher(ctx, kick, 40*time.Millisecond, func() (bool, bool) { sent <- time.Now(); return true, true })
 	}()
-	first := <-sent
+	waitSent := func() time.Time {
+		select {
+		case at := <-sent:
+			return at
+		case <-time.After(time.Second):
+			t.Fatal("publisher 沒有送出")
+			return time.Time{}
+		}
+	}
+	first := waitSent()
 	for i := 0; i < 10; i++ {
 		select {
 		case kick <- struct{}{}:
 		default:
 		}
 	}
-	second := <-sent
+	second := waitSent()
 	if second.Sub(first) < 35*time.Millisecond {
 		t.Fatal("變更未遵守最短上傳間隔")
 	}
@@ -228,5 +238,114 @@ func TestTallyPublisherCoalescesAndCancels(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("斷線後沒有停掉 publisher")
+	}
+}
+
+type failedRemoteScheduleReader struct{ *fakeScheduleReader }
+
+func (f failedRemoteScheduleReader) Run(path string) error {
+	return fmt.Errorf("測試讀取器失敗")
+}
+
+func TestRemoteScheduleReaderFailureAndAgentQueue(t *testing.T) {
+	h, tv := newTestHub(t)
+	reader, _ := attachFake(t, h)
+	task := job("managed.job", "managed", nil, 0)
+	reader.set(task)
+	tv.send(map[string]any{"cmd": "scheduleRefresh"})
+	waitState(t, h, "排程掃描", func() bool { return h.sched.scan != nil && h.sched.store != nil })
+	h.mu.Lock()
+	h.sched.reader = failedRemoteScheduleReader{reader}
+	h.mu.Unlock()
+	r := &syncRemote{s: &syncer{h: h}}
+	if code, msg := remoteScheduleAction(r, "", map[string]any{"path": task.Path, "action": "run"}, tv.v); code != syncproto.CodeConflict || !strings.Contains(msg, "失敗") {
+		t.Fatalf("操作失敗不能回 done：%s %s", code, msg)
+	}
+	h.mu.Lock()
+	busy := h.sched.busy[strings.ToLower(task.Path)]
+	h.mu.Unlock()
+	if busy {
+		t.Fatal("失敗後沒有清除 busy")
+	}
+	command := map[string]any{"path": task.Path, "task": "explain", "note": "測試補充"}
+	if code, msg := remoteScheduleAgent(r, "", command, tv.v); code != "" {
+		t.Fatalf("交給代理：%s %s", code, msg)
+	}
+	h.mu.Lock()
+	c := h.managementConversationOf(task.Path)
+	if c == nil || c.Meta.IsDraft {
+		h.mu.Unlock()
+		t.Fatal("遠端應建立正式管理對話並送出")
+	}
+	c = h.createConversation(h.accounts[0], "排隊測試", "")
+	schedules.Put(h.sched.store.State.Links, task.Path, c.Meta.ID)
+	c.running = true
+	before := len(c.queue)
+	h.mu.Unlock()
+	if code, msg := remoteScheduleAgent(r, "", command, tv.v); code != "" {
+		t.Fatalf("排隊：%s %s", code, msg)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(c.queue) != before+1 || !strings.Contains(c.queue[len(c.queue)-1].Text, "測試補充") {
+		t.Fatal("執行中應把完整說明排進佇列")
+	}
+}
+
+func TestTallyUpdateRejectsOldConnectionAndUnpairStopsDecoration(t *testing.T) {
+	h, _ := newTestHub(t)
+	s := &syncer{h: h, cfg: &syncConfig{DeviceID: "d_0000000000000000000000000A"}}
+	s.pub.init()
+	syncers.Store(h, s)
+	t.Cleanup(func() { syncers.Delete(h) })
+	old := &syncConn{features: map[string]bool{syncproto.FeatureTokensOthers: true, syncproto.FeatureSchedules: true}}
+	current := &syncConn{features: old.features}
+	s.conn = current
+	h.mu.Lock()
+	account := h.accounts[0].ID
+	tl := h.tally()
+	tl.load()
+	tl.Days = map[string]map[string]*tokenDay{dayKey(time.Now()): {account: {Input: 11}}}
+	h.mu.Unlock()
+	logical := syncLogicalIDOf(s, account)
+	raw, _ := json.Marshal(syncproto.TokensUpdate{Rows: []syncproto.TokenRow{{LogicalAccountID: logical, Day: dayKey(time.Now()), Input: 17}}})
+	syncMsgHandlers[syncproto.MTokensUpdate](s, old, raw)
+	h.mu.Lock()
+	if len(tallyViewOf(h).tokens) != 0 {
+		h.mu.Unlock()
+		t.Fatal("舊連線計數不該生效")
+	}
+	h.mu.Unlock()
+	syncMsgHandlers[syncproto.MTokensUpdate](s, current, raw)
+	snapshot := map[string]any{"entries": []any{}, "timed": []any{}, "machine": "新連線"}
+	sr, _ := json.Marshal(syncproto.SchedulesUpdate{Devices: []syncproto.DeviceSchedules{{DeviceID: "d_0000000000000000000000000B", Snapshot: snapshot}}})
+	syncMsgHandlers[syncproto.MSchedulesUpdate](s, current, sr)
+	snapshot["machine"] = "舊連線"
+	sr, _ = json.Marshal(syncproto.SchedulesUpdate{Devices: []syncproto.DeviceSchedules{{DeviceID: "d_0000000000000000000000000B", Snapshot: snapshot}}})
+	syncMsgHandlers[syncproto.MSchedulesUpdate](s, old, sr)
+	h.mu.Lock()
+	if tallyViewOf(h).schedules[0].Snapshot["machine"] != "新連線" {
+		h.mu.Unlock()
+		t.Fatal("舊連線蓋掉排程摘要")
+	}
+	h.mu.Unlock()
+	s.mu.Lock()
+	s.conn = nil
+	s.mu.Unlock()
+	h.mu.Lock()
+	entry := h.tokensView(time.Now())["accounts"].(map[string]any)[account].(map[string]any)
+	if entry["today"].(syncproto.TokenCount).Input != 28 {
+		h.mu.Unlock()
+		t.Fatal("斷線應保留最後計數下限")
+	}
+	h.mu.Unlock()
+	s.mu.Lock()
+	s.cfg = nil
+	s.mu.Unlock()
+	h.mu.Lock()
+	entry = h.tokensView(time.Now())["accounts"].(map[string]any)[account].(map[string]any)
+	h.mu.Unlock()
+	if entry["here"] != nil || entry["today"].(tokenDay).Input != 11 {
+		t.Fatalf("解除配對應只顯示本機：%v", entry)
 	}
 }

@@ -33,6 +33,10 @@ func init() {
 			return
 		}
 		s.h.mu.Lock()
+		if !s.currentTallyConnection(c) {
+			s.h.mu.Unlock()
+			return
+		}
 		tallyViewOf(s.h).tokens = u.Rows
 		s.h.pushTokens()
 		s.h.mu.Unlock()
@@ -100,6 +104,13 @@ func (h *Hub) decorateTokens(accounts map[string]any, now time.Time) {
 	if s == nil {
 		return
 	}
+	s.mu.Lock()
+	paired := s.cfg != nil
+	s.mu.Unlock()
+	if !paired {
+		return
+	}
+	// C# tok2 的下限語意：斷線不清最後計數；解除配對才停止裝飾。
 	others := tallyViewOf(h).tokens
 	add := func(entry map[string]any, logical string) {
 		entry["here"] = entry["today"]
@@ -190,4 +201,11 @@ func runTallyPublisher(ctx context.Context, kick <-chan struct{}, minimum time.D
 			reset(syncproto.TokenRecheckInterval)
 		}
 	}
+}
+
+// 呼叫者持有 h.mu；舊連線晚到的訊息不能蓋掉新連線的整份資料。
+func (s *syncer) currentTallyConnection(c *syncConn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.conn == c
 }
