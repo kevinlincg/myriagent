@@ -99,6 +99,11 @@ struct ClipboardTests {
             until { (js(controller.webView, "document.querySelectorAll('.in-composer .chip-att').length >= \(index + 1)") as? Bool) == true }
         }
         until { (js(controller.webView, "Array.from(document.querySelectorAll('.in-composer .att-img img')).length===2 && Array.from(document.querySelectorAll('.in-composer .att-img img')).every(i=>i.complete && i.naturalWidth>0)") as? Bool) == true }
+        // 實際 HTML 選檔 change → File/FormData → Go 附件，補驗原生貼圖之外的本機上傳路徑。
+        let encodedPNG = png.base64EncodedString()
+        let picked = js(controller.webView, "(()=>{const input=document.querySelector('input[data-field=attachInput]');const data=new DataTransfer();data.items.add(new File([Uint8Array.from(atob('\(encodedPNG)'),c=>c.charCodeAt(0))],'選取的圖片.png',{type:'image/png'}));data.items.add(new File(['upload smoke'],'文件.txt',{type:'text/plain'}));input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}));return true})()") as? Bool
+        check(picked == true, "無法送出 HTML 選檔事件")
+        until { (js(controller.webView, "document.querySelectorAll('.in-composer .chip-att').length===4 && Array.from(document.querySelectorAll('.in-composer .att-img img')).length===3 && Array.from(document.querySelectorAll('.in-composer .att-img img')).every(i=>i.complete && i.naturalWidth>0)") as? Bool) == true }
         if let path = ProcessInfo.processInfo.environment["MYRIAGENT_CLIPBOARD_SMOKE_SNAPSHOT"] {
             var done = false
             var failure: Error?
