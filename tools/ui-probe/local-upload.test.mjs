@@ -123,7 +123,7 @@ function installReloadDrafts(sandbox, drafts, failStorage = false) {
     getItem(key) { return entries.get(key) ?? null; },
     removeItem(key) { entries.delete(key); },
   };
-  sandbox.ws = { draftTexts: () => drafts, getConv: () => null };
+  sandbox.ws = { draftTexts: () => drafts, getConv: () => null, cardInputs: () => [], allConvs: () => [] };
   sandbox.reloadDraftsJson = reloadDraftsJson;
   sandbox.parseReloadDrafts = parseReloadDrafts;
   const live = readFileSync(new URL('../../web/liveview.js', import.meta.url), 'utf8');
@@ -177,5 +177,29 @@ test('重連時超出草稿快照上限也不能悄悄截掉後面的輸入框',
   const { sandbox } = localBridge(async () => assert.fail('不應上傳'));
   const drafts = Array.from({ length: 101 }, (_, i) => ({ conversationId: 'c' + i.toString(16).padStart(16, '0'), text: '每份都要保留' }));
   installReloadDrafts(sandbox, drafts);
+  assert.equal(sandbox.window.myriagentBeforeReload(), false);
+});
+
+
+test('本機重連遇到核准或問卷未送出輸入時不重載', () => {
+  const { sandbox, socket, sockets, timers } = localBridge(async () => assert.fail('不應上傳'));
+  installReloadDrafts(sandbox, []);
+  sandbox.ws.cardInputs = () => [{ conversationId: 'c1111111111111111', itemId: 'question' }];
+  sandbox.location.reload = () => assert.fail('表單未保存不能重載');
+  socket.readyState = 1; socket.onopen(); socket.readyState = 3; socket.onclose();
+  timers.shift()(); sockets[1].readyState = 1; sockets[1].onopen();
+});
+
+test('本機新草稿有文字或附件時不自動重載，空白草稿不阻擋', () => {
+  const { sandbox } = localBridge(async () => assert.fail('不應上傳'));
+  installReloadDrafts(sandbox, []);
+  const composer = { ta: { value: '' }, state: { attachments: [], busy: false }, uploads: [], clipboardPending: 0 };
+  sandbox.ws.allConvs = () => [{ header: { isDraft: true }, composer }];
+  assert.equal(sandbox.window.myriagentBeforeReload(), true);
+  composer.ta.value = '尚未建立正式對話';
+  assert.equal(sandbox.window.myriagentBeforeReload(), false);
+  composer.ta.value = ''; composer.state.attachments.push({ id: 'attachment' });
+  assert.equal(sandbox.window.myriagentBeforeReload(), false);
+  composer.state.attachments = []; composer.uploads.push({ state: 'uploading' });
   assert.equal(sandbox.window.myriagentBeforeReload(), false);
 });
