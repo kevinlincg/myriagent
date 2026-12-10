@@ -32,7 +32,7 @@
         var saved = false;
         try { saved = typeof window.myriagentBeforeReload === 'function' && window.myriagentBeforeReload() === true; } catch (e) { console.error(e); }
         if (saved) location.reload();
-        else deliver({ type: 'toast', level: 'error', text: '無法保存草稿或表單輸入，已暫停自動重載；請先複製未送出內容或完成表單，再重新開啟視窗' });
+        else deliver({ type: 'toast', level: 'error', text: '無法保存草稿或表單，已暫停重新載入。請先複製文字、記下表單選項並保留原始附件，再重新載入頁面（Mac：Cmd+R）' });
         return;
       }
       everOpen = true;
@@ -83,7 +83,7 @@
         // 重連後會重載頁面，這時排入佇列的指令不會再送出；回 false 讓輸入框保留文字。
         if (!disconnectNotice) {
           disconnectNotice = true;
-          deliver({ type: 'toast', level: 'error', text: '連線已中斷，請等重新連線後再試；這次操作沒有送出' });
+          deliver({ type: 'toast', level: 'error', text: reconnectPaused ? '這次操作沒有送出。請先保留未送出的內容，再重新載入頁面（Mac：Cmd+R）' : '連線已中斷，請等重新連線後再試；這次操作沒有送出' });
         }
         return false;
       }
