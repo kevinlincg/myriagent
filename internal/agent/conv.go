@@ -124,6 +124,7 @@ func (h *Hub) loadConversations() {
 				}
 			}
 		}
+		c.loadPendingAttachments(h)
 		h.convs[meta.ID] = c
 	}
 }
@@ -135,6 +136,7 @@ func (c *Conv) save(h *Hub) {
 	dir := h.convDir(c.Meta.ID)
 	writeJSON(filepath.Join(dir, "meta.json"), c.Meta)
 	writeJSON(filepath.Join(dir, "items.json"), c.Items)
+	c.savePendingAttachments(h)
 	c.needSave = false
 }
 
