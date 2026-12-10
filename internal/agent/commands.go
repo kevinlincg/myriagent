@@ -51,7 +51,11 @@ func (h *Hub) handle(v *View, msg map[string]any) {
 			}
 		}
 	case "newConversation":
-		h.newConversation(v, str(msg, "accountId"), msg["paneId"])
+		if automatic, _ := msg["autoAccount"].(bool); automatic {
+			h.newAutoConversation(v, str(msg, "provider"), msg["paneId"])
+		} else {
+			h.newConversation(v, str(msg, "accountId"), msg["paneId"])
+		}
 	case "open":
 		if c == nil {
 			h.sendTo(v, map[string]any{"type": "conversationClosed", "conversationId": id})
@@ -261,6 +265,12 @@ func (h *Hub) newConversation(v *View, accountID string, paneID any) {
 	} else if m := h.settings.LastModel[a.ID]; m != "" {
 		model = m
 	}
+	h.openNewConversation(v, a, model, paneID)
+}
+
+// 已選定帳戶與模型後建立草稿；不啟動 CLI。
+func (h *Hub) openNewConversation(v *View, a *Account, model string, paneID any) {
+	d := h.conversationDefault(a.Provider)
 	c := &Conv{Meta: ConvMeta{
 		ID: newID("c"), AccountID: a.ID, Provider: a.Provider, Title: "新對話", Model: model, Effort: "default",
 		Permission: d.Permission, CreatedAt: nowMs(), UpdatedAt: nowMs(), IsDraft: true,
