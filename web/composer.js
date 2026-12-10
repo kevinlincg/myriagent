@@ -791,7 +791,7 @@ export class Composer {
     this.queueEditor = editor;
     cancel.addEventListener('click', () => d.close());
     save.addEventListener('click', () => {
-      if (this.sendGate()) { setText(status, '目前無法儲存，請保留文字，連線恢復後再試。'); return; }
+      if (this.sendGate()) { setText(status, '目前無法儲存，請查看輸入框下方的原因；修改的文字仍保留在這裡。'); return; }
       if (this.destroyed || !this.state.queue.some((q) => q.id === id)) {
         setText(status, '這則訊息已離開佇列，無法編輯；修改的文字仍在這裡，可先複製。');
         return;
@@ -808,7 +808,8 @@ export class Composer {
       }
       editor.timer = setTimeout(() => {
         save.disabled = false; input.readOnly = false; cancel.disabled = false;
-        setText(status, '尚未確認是否儲存，請保留文字並查看佇列內容。');
+        setText(cancel, '關閉');
+        setText(status, '尚未確認是否儲存，請保留文字並查看佇列內容；關閉不會撤回已送出的儲存要求。');
       }, 15000);
     });
   }
