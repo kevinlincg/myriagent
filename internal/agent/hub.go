@@ -15,8 +15,9 @@ import (
 // Hub 是 agent 的中樞（對應 C# 的 AgentHub）：狀態全在這裡，網頁只是顯示層。
 // 所有狀態都在 mu 底下改；送給網頁的訊息先排進各 view 自己的佇列，由各 view 的 goroutine 寫出去，不會卡住中樞。
 type Hub struct {
-	mu   sync.Mutex
-	root string
+	mu      sync.Mutex
+	root    string
+	closing bool // h.mu 保護；關閉後不得再由背景交接開啟 CLI。
 
 	settings Settings
 	accounts []*Account
@@ -262,6 +263,11 @@ func (h *Hub) flushLoop() {
 // shutdown 停掉所有 CLI、存檔
 func (h *Hub) shutdown() {
 	h.mu.Lock()
+	if h.closing {
+		h.mu.Unlock()
+		return
+	}
+	h.closing = true
 	for _, f := range shutdownHooks {
 		f(h)
 	}

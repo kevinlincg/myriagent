@@ -194,7 +194,7 @@ func fakeCodex() {
 			first, _ := inputs[0].(map[string]any)
 			text, _ := first["text"].(string)
 			switch {
-			case strings.HasPrefix(text, "（系統通知"):
+			case strings.HasPrefix(text, "（系統通知"), strings.HasPrefix(text, "（系統交接索引"):
 				say("m"+curTurn, "收到："+text)
 				complete("completed", "")
 			case strings.Contains(text, "指令"):

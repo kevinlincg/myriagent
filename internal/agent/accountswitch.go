@@ -417,6 +417,9 @@ func (h *Hub) switchPlanLogin(c *Conv, st *switchConv, login *switchLogin, outco
 
 // switchTurnEnd：turn 結束掛鉤（endTurn 在接著送佇列之前呼叫；持有 h.mu）。錯誤項目已由各家加好，這裡接在後面加提示、換帳戶或排等待
 func (h *Hub) switchTurnEnd(c *Conv, outcome string) {
+	if h.finishRequestedContextSwitch(c) {
+		return
+	}
 	st := h.swc(c)
 	st.recap = ""
 	plan := h.switchPlanFor(c, outcome)
@@ -452,11 +455,17 @@ func (h *Hub) switchHasBackground(c *Conv) bool {
 
 // switchApplyAccountChange：換帳戶的核心（自動換與換回共用；呼叫端確認不在執行中）：關掉原本的程序、改由新帳戶開新 session
 // （下一次送出附前文節錄）；換到另一家時模型、推理強度與權限模式照新對話的預設。不存檔、不加提示
-func (h *Hub) switchApplyAccountChange(c *Conv, a *Account) {
+func (h *Hub) switchApplyAccountChange(c *Conv, a *Account) (bool, error) {
+	native, err := h.prepareContextAccountChange(c, a)
+	if err != nil {
+		return false, err
+	}
 	same := c.Meta.Provider == a.Provider
-	h.closeSession(c)
 	c.Meta.AccountID, c.Meta.Provider = a.ID, a.Provider
-	c.Meta.SessionID, c.Meta.SessionStarted = "", false
+	if !native {
+		c.Meta.SessionID, c.Meta.SessionStarted = "", false
+		c.Meta.ResumeAt, c.Meta.ForkSourceTranscript = "", ""
+	}
 	c.goal = ""
 	setDefaults := func() {
 		d := h.conversationDefault(a.Provider)
@@ -486,6 +495,7 @@ func (h *Hub) switchApplyAccountChange(c *Conv, a *Account) {
 		}
 	}
 	c.changed()
+	return native, nil
 }
 
 // switchPublish：換帳戶之後開著這個對話的畫面整份重送（標頭的帳戶與模型清單）、帳戶卡的執行數更新
@@ -519,7 +529,11 @@ func (h *Hub) switchRestoreHome(c *Conv, home *quotaHome, cross bool, modelBefor
 
 // switchContinue：換到接手的帳戶並隱藏送出接續訊息（這一輪已收尾、running 已是 false）：中斷前的步驟與背景工作要在關掉舊程序之前記下。
 // 記下原帳戶（連續換了好幾個帳戶時一直是第一個），它的額度恢復（登入失效換走的：重新登入）後換回去；接手的就是原帳戶時當成換回
-func (h *Hub) switchContinue(c *Conv, plan *switchPlan) {
+func (h *Hub) switchContinue(c *Conv, plan *switchPlan) bool {
+	return h.queueContextAction(c, func() { h.switchContinueNow(c, plan) })
+}
+
+func (h *Hub) switchContinueNow(c *Conv, plan *switchPlan) bool {
 	st := h.swc(c)
 	account := plan.account
 	previous := h.account(c.Meta.AccountID)
@@ -537,9 +551,13 @@ func (h *Hub) switchContinue(c *Conv, plan *switchPlan) {
 			home.ResetsAt = plan.fromResets.UnixMilli()
 		}
 	}
-	recap := switchHistoryRecap(c.Items)
 	modelBefore, effortBefore := c.Meta.Model, c.Meta.Effort
-	h.switchApplyAccountChange(c, account)
+	native, err := h.switchApplyAccountChange(c, account)
+	if err != nil {
+		c.notice(h, "accountSwitch", "自動交接尚未完成，原對話與帳戶已保留："+err.Error())
+		c.changed()
+		return false
+	}
 	backHome := account.ID == home.AccountID
 	if backHome {
 		h.switchRestoreHome(c, home, fromProvider != account.Provider, modelBefore, effortBefore)
@@ -562,9 +580,13 @@ func (h *Hub) switchContinue(c *Conv, plan *switchPlan) {
 	}
 	notice := switchNoticeText(prevLabel, plan.fromResets, account.Label, plan.toResetsMs, now, homeLabel, plan.login != nil, plan.login != nil && plan.login.timeLimit, home.LoginLost)
 	c.notice(h, "accountSwitch", notice)
+	if native {
+		c.notice(h, "accountSwitch", "將嘗試續接原 session；完整交接資料亦已保存，CLI 無法續接時可改用。")
+	}
 	c.changed()
-	text := recap + switchContinuation(account.Provider, steps, backgroundStopped, fromProvider, plan.login != nil)
+	text := switchContinuation(account.Provider, steps, backgroundStopped, fromProvider, plan.login != nil)
 	h.startHiddenTurn(c, text)
+	return true
 }
 
 // switchIdle：等額度重置期間（tickQuotaWait）有別的帳戶可以接手（同 switchPlanFor 的挑法）就換過去；換了回 true
@@ -581,9 +603,7 @@ func (h *Hub) switchIdle(c *Conv, w *QuotaWait, now time.Time) bool {
 		return false
 	}
 	from := time.UnixMilli(w.Until).Add(-quotaGrace)
-	h.forgetQuotaWait(c)
-	h.switchContinue(c, &switchPlan{account: a, fromResets: &from, toResetsMs: ch.resetsAt})
-	return true
+	return h.switchContinue(c, &switchPlan{account: a, fromResets: &from, toResetsMs: ch.resetsAt})
 }
 
 // ---- 換回原帳戶 ----
@@ -612,16 +632,18 @@ func (h *Hub) switchTryReturnHome(c *Conv, now time.Time) bool {
 	previous := h.account(c.Meta.AccountID)
 	fromProvider, modelBefore, effortBefore := c.Meta.Provider, c.Meta.Model, c.Meta.Effort
 	log.Printf("對話 %s 的原帳戶 %s %s，由帳戶 %s 換回（閒置時）", c.Meta.ID, account.ID, map[bool]string{true: "已重新登入", false: "額度已恢復"}[home.LoginLost], c.Meta.AccountID)
-	recap := switchHistoryRecap(c.Items)
+	if _, err := h.switchApplyAccountChange(c, account); err != nil {
+		c.notice(h, "accountSwitch", "完整交接未完成，暫不換回原帳戶："+err.Error())
+		return false
+	}
 	st.setHome(h, c, nil)
-	h.switchApplyAccountChange(c, account)
 	h.switchRestoreHome(c, home, fromProvider != account.Provider, modelBefore, effortBefore)
 	prevLabel := ""
 	if previous != nil {
 		prevLabel = previous.Label
 	}
 	c.notice(h, "accountSwitch", switchReturnNotice(account.Label, prevLabel, home.LoginLost))
-	st.recap = recap
+	st.recap = ""
 	c.changed()
 	h.switchPublish(c)
 	return true
@@ -629,7 +651,18 @@ func (h *Hub) switchTryReturnHome(c *Conv, now time.Time) bool {
 
 // switchTickReturnHome（維護，每 30 秒）：記著原帳戶的閒置對話，原帳戶的額度恢復了就換回去。呼叫時持有 h.mu
 func (h *Hub) switchTickReturnHome(now time.Time) {
+	// 原生 writer 收尾會暫時放鎖；不要跨放鎖區段持有 map iterator。
+	convs := make([]*Conv, 0, len(h.convs))
 	for _, c := range h.convs {
+		convs = append(convs, c)
+	}
+	for _, c := range convs {
+		if h.convs[c.Meta.ID] != c {
+			continue
+		}
+		if h.finishRequestedContextSwitch(c) {
+			continue
+		}
 		if v, ok := switchConvs.Load(c); ok && v.(*switchConv).home == nil && v.(*switchConv).homeLoaded {
 			continue
 		}

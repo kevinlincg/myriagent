@@ -67,7 +67,11 @@ func turnOutcome(c *Conv) string {
 	if c.stopping {
 		return turnInterrupted
 	}
-	for i := len(c.Items) - 1; i >= 0; i-- {
+	start := 0
+	if c.turnBounded {
+		start = c.turnStartIndex
+	}
+	for i := len(c.Items) - 1; i >= start; i-- {
 		switch c.Items[i].Kind {
 		case "User":
 			return turnCompleted

@@ -192,8 +192,16 @@ func TestSwitchClaudeQuotaSwitchesAndContinues(t *testing.T) {
 			reply = it.Text
 		}
 	}
-	if !strings.Contains(reply, "【使用者】請處理 額度用完") || !strings.Contains(reply, "上面是先前對話的節錄") {
-		t.Fatalf("接續訊息沒有前文節錄：%s", reply)
+	if !strings.Contains(reply, "系統交接索引") || !strings.Contains(reply, "完整可閱讀紀錄") {
+		t.Fatalf("接續訊息沒有完整交接索引：%s", reply)
+	}
+	archive, archiveErr := h.loadConversationHandoff(c)
+	if archiveErr != nil {
+		t.Fatal(archiveErr)
+	}
+	archiveBytes, archiveErr := os.ReadFile(archive.JSONPath)
+	if archiveErr != nil || !strings.Contains(string(archiveBytes), "請處理 額度用完") {
+		t.Fatalf("完整交接資料沒有原始要求：%v", archiveErr)
 	}
 	// 記下原帳戶：恢復後換回去；存檔讓重開之後仍記得
 	if st := h.swc(c); st.home == nil || st.home.AccountID != a {
@@ -329,8 +337,9 @@ func TestSwitchLoginLostSwitchesAndReturnsAfterRelogin(t *testing.T) {
 	if c.Meta.AccountID != a || h.swc(c).home != nil || countItems(c, "Notice", "accountSwitch", "已重新登入，已從「備援」換回") != 1 {
 		t.Fatalf("換回去的結果不對：%s %+v", c.Meta.AccountID, c.Items)
 	}
-	if !strings.Contains(h.extraInstructions(c), "【使用者】請處理 登入失效") {
-		t.Fatalf("換回之後的第一個 session 沒有前文節錄：%q", h.extraInstructions(c))
+	prompt, promptErr := h.withConversationHandoff(c, "接續")
+	if promptErr != nil || !strings.Contains(prompt, "系統交接索引") || !strings.Contains(prompt, "請處理 登入失效") {
+		t.Fatalf("換回之後的第一個 session 沒有完整交接索引：%q %v", prompt, promptErr)
 	}
 }
 

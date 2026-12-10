@@ -155,7 +155,11 @@ func (h *Hub) onClaudeExit(convID string, sess *claude.Session, err error, stder
 		return
 	}
 	c.sess = nil
+	h.recordContextHandoffGoal(c)
 	c.claudeProcessGone()
+	if h.recoverClaudeContextHandoff(c, stderr) {
+		return
+	}
 	if c.running {
 		c.running = false
 		msg := "Claude 程序意外結束"

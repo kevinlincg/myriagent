@@ -141,41 +141,43 @@ type ConversationSummary struct {
 }
 
 type Header struct {
-	ID               string    `json:"id"`
-	AccountID        string    `json:"accountId"`
-	Provider         string    `json:"provider"`
-	Title            string    `json:"title"`
-	Model            string    `json:"model"`
-	Effort           string    `json:"effort"`
-	DefaultEffort    *string   `json:"defaultEffort"`
-	Permission       string    `json:"permission"`
-	PermissionModes  []Option  `json:"permissionModes"`
-	Models           []Option  `json:"models"`
-	Commands         []Command `json:"commands"`
-	WorkingDirectory string    `json:"workingDirectory"`
-	CustomFolder     bool      `json:"customFolder"`
-	RecentFolders    []string  `json:"recentFolders"`
-	IsDraft          bool      `json:"isDraft"`
-	Running          bool      `json:"running"`
-	Steer            bool      `json:"steer"`
-	Status           *string   `json:"status"`
-	Titling          bool      `json:"titling"`
-	StartedAt        *int64    `json:"startedAt"`
-	Background       any       `json:"background"`
-	CanBackground    bool      `json:"canBackground,omitempty"`  // 前景有能移到背景的指令或子代理（bgtasks.go）
-	SessionStarted   *bool     `json:"sessionStarted,omitempty"` // 只有 Codex 對話（codexctl.go）
-	Codex            any       `json:"codex,omitempty"`          // 只有 Codex 對話：目標、速度、規劃模式、技能
-	Programs         any       `json:"programs"`
-	LastTurn         *string   `json:"lastTurn"`
-	TurnLive         bool      `json:"turnLive"`
-	Context          any       `json:"context"`
-	AccountMissing   bool      `json:"accountMissing"`
-	AccountDelegate  bool      `json:"accountDelegation"`
-	PendingAccount   any       `json:"pendingAccount"`
-	Restart          any       `json:"restart"`
-	ConversationSync any       `json:"conversationSync,omitempty"`
-	ClaudeTerms      any       `json:"claudeTerms"`
-	LastPrompt       *Prompt   `json:"lastPrompt"`
+	ID                    string    `json:"id"`
+	AccountID             string    `json:"accountId"`
+	Provider              string    `json:"provider"`
+	Title                 string    `json:"title"`
+	Model                 string    `json:"model"`
+	Effort                string    `json:"effort"`
+	DefaultEffort         *string   `json:"defaultEffort"`
+	Permission            string    `json:"permission"`
+	PermissionModes       []Option  `json:"permissionModes"`
+	Models                []Option  `json:"models"`
+	Commands              []Command `json:"commands"`
+	WorkingDirectory      string    `json:"workingDirectory"`
+	CustomFolder          bool      `json:"customFolder"`
+	RecentFolders         []string  `json:"recentFolders"`
+	IsDraft               bool      `json:"isDraft"`
+	Running               bool      `json:"running"`
+	Steer                 bool      `json:"steer"`
+	Status                *string   `json:"status"`
+	Titling               bool      `json:"titling"`
+	StartedAt             *int64    `json:"startedAt"`
+	Background            any       `json:"background"`
+	CanBackground         bool      `json:"canBackground,omitempty"`  // 前景有能移到背景的指令或子代理（bgtasks.go）
+	SessionStarted        *bool     `json:"sessionStarted,omitempty"` // 只有 Codex 對話（codexctl.go）
+	Codex                 any       `json:"codex,omitempty"`          // 只有 Codex 對話：目標、速度、規劃模式、技能
+	Programs              any       `json:"programs"`
+	LastTurn              *string   `json:"lastTurn"`
+	TurnLive              bool      `json:"turnLive"`
+	Context               any       `json:"context"`
+	AccountMissing        bool      `json:"accountMissing"`
+	AccountDelegate       bool      `json:"accountDelegation"`
+	PendingAccount        any       `json:"pendingAccount"`
+	SwitchStopsBackground bool      `json:"switchStopsBackground"`
+	FullContextHandoff    bool      `json:"fullContextHandoff,omitempty"`
+	Restart               any       `json:"restart"`
+	ConversationSync      any       `json:"conversationSync,omitempty"`
+	ClaudeTerms           any       `json:"claudeTerms"`
+	LastPrompt            *Prompt   `json:"lastPrompt"`
 	// 對話操作（convops.go）：Claude 的 /goal、主代理與輸出風格、安全機制換過的模型、等額度重置
 	Goal         any `json:"goal,omitempty"`
 	Agent        any `json:"agent,omitempty"`

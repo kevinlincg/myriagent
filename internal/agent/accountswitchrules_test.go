@@ -276,7 +276,7 @@ func TestSwitchNoticeAndContinuationText(t *testing.T) {
 		t.Fatalf("登入失效的提示：%s", ll)
 	}
 	c := switchContinuation("Claude", []string{"Bash：ls", "Edit：a.go（未完成）"}, true, "Claude", false)
-	for _, want := range []string{"原本的帳戶訂閱額度用完", "另一個 Claude Code 帳戶", "上面是先前對話的節錄", "〈Bash：ls〉、〈Edit：a.go（未完成）〉", "已完成的步驟不要重做", "背景工作已隨舊的程序停止", "使用者沒有另外傳送新訊息"} {
+	for _, want := range []string{"原本的帳戶訂閱額度用完", "另一個 Claude Code 帳戶", "已提供完整交接索引", "〈Bash：ls〉、〈Edit：a.go（未完成）〉", "已完成的步驟不要重做", "背景工作已隨舊的程序停止", "使用者沒有另外傳送新訊息"} {
 		if !strings.Contains(c, want) {
 			t.Fatalf("接續訊息少了 %q：%s", want, c)
 		}

@@ -108,6 +108,11 @@ func cmdCodexControl(h *Hub, v *View, c *Conv, msg map[string]any) {
 		h.sendTo(v, reply)
 		return
 	}
+	if h.closing || contextHandoffActive(c) || contextSwitchWaiting(c) {
+		reply["error"] = "正在交接或等待換帳戶，請稍後再使用 Codex 工具"
+		h.sendTo(v, reply)
+		return
+	}
 	st := codexCtlOf(h, c.Meta.ID)
 	if st.busy {
 		reply["error"] = "上一個 Codex 操作還在處理，請稍候"
@@ -140,7 +145,7 @@ func cmdCodexControl(h *Hub, v *View, c *Conv, msg map[string]any) {
 // codexControlSnap：控制當下的對話設定（goroutine 不持有鎖，先抄一份）
 type codexControlSnap struct {
 	accountID, wd, convDir, model, effort, permission, tier, mode, thread string
-	sessionStarted, running                                               bool
+	sessionStarted, running, draft                                        bool
 }
 
 func (h *Hub) codexControlSnapshot(c *Conv) codexControlSnap {
@@ -148,6 +153,7 @@ func (h *Hub) codexControlSnapshot(c *Conv) codexControlSnap {
 		accountID: c.Meta.AccountID, wd: c.workDir(h), convDir: h.convDir(c.Meta.ID), model: codexOptionValue(c.Meta.Model),
 		effort: codexOptionValue(c.Meta.Effort), permission: c.Meta.Permission, tier: c.Meta.CodexServiceTier, mode: c.Meta.CodexMode,
 		sessionStarted: c.Meta.SessionStarted, running: c.running,
+		draft: c.Meta.IsDraft,
 	}
 	if c.Meta.SessionStarted {
 		s.thread = c.Meta.SessionID
@@ -193,6 +199,9 @@ func (h *Hub) codexControlApply(c *Conv, action string, result map[string]any, s
 
 // codexControlProc：這個對話的 Codex 程序（沒有就啟動，不送訊息）；呼叫時持有 h.mu
 func (h *Hub) codexControlProc(c *Conv) (*codexProc, error) {
+	if h.closing || c == nil || h.convs[c.Meta.ID] != c || c.Meta.Provider != "Codex" || contextHandoffActive(c) || contextSwitchWaiting(c) {
+		return nil, errors.New("對話已變更或正在交接，尚未啟動 Codex 工具")
+	}
 	a := h.account(c.Meta.AccountID)
 	if a == nil {
 		return nil, errors.New("這個對話的帳戶已經移除，請先換一個帳戶")
@@ -365,7 +374,7 @@ func (h *Hub) codexControlRun(c *Conv, action string, msg map[string]any, s code
 	if !codexKnownAction(action) {
 		return nil, errors.New("不支援的 Codex 操作")
 	}
-	if strings.HasPrefix(action, "goal") && (c.Meta.IsDraft || !s.sessionStarted) {
+	if strings.HasPrefix(action, "goal") && (s.draft || !s.sessionStarted) {
 		return nil, errors.New("請先送出第一則訊息，再設定持續目標")
 	}
 	if (action == "goalSet" || action == "goalResume") && s.running {
@@ -375,6 +384,10 @@ func (h *Hub) codexControlRun(c *Conv, action string, msg map[string]any, s code
 		return nil, errors.New("請等這一輪結束後再切換規劃模式")
 	}
 	h.mu.Lock()
+	if h.convs[c.Meta.ID] != c || c.Meta.Provider != "Codex" || c.Meta.AccountID != s.accountID || c.workDir(h) != s.wd || c.Meta.SessionID != s.thread {
+		h.mu.Unlock()
+		return nil, errors.New("對話已變更，尚未啟動先前排程的 Codex 工具")
+	}
 	p, err := h.codexControlProc(c)
 	h.mu.Unlock()
 	if err != nil {
