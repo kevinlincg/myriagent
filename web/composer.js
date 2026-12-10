@@ -832,6 +832,8 @@ export class Composer {
   /** 依目前對話主機宣告能力；舊主機只沿用同一份本機橋接的相容判斷。 */
   explicitSendModes() {
     if (typeof this.header?.explicitSendModes === 'boolean') return this.header.explicitSendModes;
+    // 首批完整交接版（be5aafc）已接受 sendMode，但尚未宣告獨立能力；相容既有執行中的主機。
+    if (this.header?.fullContextHandoff === true) return true;
     return !isHub && !this.isReplica() && window.chrome?.webview?.localFileUploads === true;
   }
 
