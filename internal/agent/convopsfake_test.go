@@ -39,7 +39,7 @@ func fakeClaudeOps() {
 		f.Write(append(b, '\n'))
 		f.Close()
 	}
-	logf(map[string]any{"launch": os.Args[1:]})
+	logf(map[string]any{"launch": os.Args[1:], "nativeHome": os.Getenv("CLAUDE_CONFIG_DIR")})
 	sid := "s"
 	for i, a := range os.Args {
 		if (a == "--session-id" || a == "--resume") && i+1 < len(os.Args) {
@@ -55,6 +55,10 @@ func fakeClaudeOps() {
 	home := os.Getenv("CLAUDE_CONFIG_DIR")
 	if home == "" {
 		home = filepath.Join(os.Getenv("HOME"), ".claude")
+	}
+	if p := os.Getenv("MYRIAGENT_FAKE_NATIVE_CLAUDE_LOG"); p != "" {
+		b, _ := json.Marshal(map[string]string{"home": home, "cwd": cwd})
+		_ = os.WriteFile(p, b, 0600)
 	}
 	transcript := filepath.Join(home, "projects", opsNonAlnum.ReplaceAllString(cwd, "-"), sid+".jsonl")
 	_ = os.MkdirAll(filepath.Dir(transcript), 0o755)

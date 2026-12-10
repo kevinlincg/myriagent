@@ -22,6 +22,10 @@ func init() {
 	if spec := os.Getenv("MYRIAGENT_FAKE_ACCT"); spec != "" {
 		os.Exit(runFakeAcct(spec, os.Args[1:]))
 	}
+	// 原生跨帳戶測試僅允許暫存 profile；其他模式一律清掉真實設定路徑。
+	if nativeFakeProfilesSafe() {
+		return
+	}
 	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME"} {
 		_ = os.Unsetenv(k)
 	}

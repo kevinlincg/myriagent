@@ -99,6 +99,7 @@ func (codexProvider) Alive(c *Conv) bool {
 
 func (codexProvider) Close(c *Conv) {
 	if p := codexOf(c); p != nil {
+		rememberNativeClosing(c, p.cl.Done())
 		c.proc = nil
 		// 等待中的卡片跟著程序作廢：新程序的請求 id 可能和舊的重複，不能把舊卡的回覆送給新程序
 		for key, it := range p.reqItems {
@@ -122,6 +123,7 @@ func (codexProvider) RefreshAccount(h *Hub, a *Account) { refreshCodexAccount(h,
 // codexSnapshot：這一輪送出當下的設定（準備的 goroutine 不持有鎖，先抄一份）
 type codexSnapshot struct {
 	convID, cwd, convDir, model, effort, instructions, sessionID string
+	nativePath                                                   string
 	started                                                      bool
 	policy                                                       codexPolicy
 	permission                                                   string
@@ -169,7 +171,7 @@ func (codexProvider) Send(h *Hub, c *Conv, text string, images [][2]string) erro
 	snap := codexSnapshot{
 		convID: c.Meta.ID, cwd: wd, convDir: h.convDir(c.Meta.ID), model: codexOptionValue(c.Meta.Model), effort: codexOptionValue(c.Meta.Effort),
 		instructions: h.instructions(c), sessionID: c.Meta.SessionID, started: c.Meta.SessionStarted, policy: codexPolicyFor(c.Meta.Permission),
-		permission: c.Meta.Permission, ctl: codexTurnSettingsOf(c),
+		permission: c.Meta.Permission, ctl: codexTurnSettingsOf(c), nativePath: h.nativeResumePath(c),
 	}
 	if snap.model != "" {
 		p.mainModel = snap.model
@@ -362,7 +364,11 @@ func (h *Hub) codexOpenThread(ctx context.Context, p *codexProc, seq int, snap c
 		return p.cl.Call(cctx, method, params)
 	}
 	if snap.started && snap.sessionID != "" {
-		res, err := call("thread/resume", codexThreadResumeParams(snap.sessionID, snap.cwd, snap.model, snap.policy))
+		params := codexThreadResumeParams(snap.sessionID, snap.cwd, snap.model, snap.policy)
+		if snap.nativePath != "" {
+			params["path"] = snap.nativePath
+		}
+		res, err := call("thread/resume", params)
 		if err == nil {
 			h.codexRememberThread(snap.convID, p, seq, snap.sessionID, res)
 			return snap.sessionID, nil
@@ -419,6 +425,7 @@ func (h *Hub) codexRememberThread(convID string, p *codexProc, seq int, thread s
 		c.Meta.SessionID, c.Meta.SessionStarted = thread, true
 		c.needSave = true
 	}
+	h.rememberNativeCodexRollout(c, res)
 }
 
 // ---- 停止 ----

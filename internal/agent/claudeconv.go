@@ -120,6 +120,7 @@ func (claudeProvider) Alive(c *Conv) bool { return c.sess != nil && c.sess.Alive
 
 func (claudeProvider) Close(c *Conv) {
 	if s := c.sess; s != nil {
+		rememberNativeClosing(c, s.Done())
 		c.sess = nil
 		c.claudeProcessGone()
 		go s.Close(2 * time.Second)

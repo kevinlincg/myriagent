@@ -51,6 +51,9 @@ func fakeCodex() {
 		logf, _ = os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	}
 	home := os.Getenv("CODEX_HOME")
+	if envLog := os.Getenv("MYRIAGENT_FAKE_NATIVE_HOME_LOG"); envLog != "" {
+		_ = os.WriteFile(envLog, []byte(home), 0600)
+	}
 	nextReq := 100
 	turnN, threadN := 0, 0
 	tokens := map[string]int64{}
