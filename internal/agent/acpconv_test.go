@@ -428,15 +428,34 @@ func TestGrokResumeLostStartsNewWithRecap(t *testing.T) {
 	tv.wait("一輪結束", turnEnded)
 	h.mu.Lock()
 	c := h.convs[id]
+	// 超過舊節錄上限的工具結果也必須完整保存，不能只把最近一句帶給新 session。
+	toolOutput := strings.Repeat("完整工具輸出", 3000) + "工具結果結尾標記"
+	tool := c.addItem("Tool")
+	tool.Title, tool.Output, tool.Status = "歷史工具結果", toolOutput, "Completed"
 	h.closeSession(c)
 	c.Meta.SessionID = "gone-123"
 	h.mu.Unlock()
 	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "還記得嗎"})
-	tv.wait("改開新對話的提示", hasItem("Notice", "找不到這個對話先前的紀錄"))
+	tv.wait("改開新對話的提示", hasItem("Notice", "無法恢復原生對話，改由完整交接資料接手"))
 	tv.wait("回覆", hasItem("Assistant", "收到：還記得嗎"))
-	line := waitLog(t, logFile, "session/prompt", "previous_conversation", "記住紅色")
+	h.mu.Lock()
+	archive, archiveErr := h.loadConversationHandoff(h.convs[id])
+	h.mu.Unlock()
+	if archiveErr != nil {
+		t.Fatalf("完整交接包無法讀取：%v", archiveErr)
+	}
+	line := waitLog(t, logFile, "session/prompt", archive.JSONPath, archive.MarkdownPath, "還記得嗎")
 	if strings.Contains(line, "（續接）") {
 		t.Fatal("不該是續接")
+	}
+	for _, path := range []string{archive.JSONPath, archive.MarkdownPath} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), toolOutput) || !strings.Contains(string(data), "記住紅色") || !strings.Contains(string(data), "還記得嗎") {
+			t.Fatalf("交接檔未保存完整工具輸出與前後使用者訊息：%s", path)
+		}
 	}
 	h.mu.Lock()
 	sid := h.convs[id].Meta.SessionID

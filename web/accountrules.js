@@ -163,7 +163,7 @@ export function runningSwitchConfirm(label, fromProvider, toProvider, fullContex
 /** 完整交接是可讀取的已保存紀錄；原生續接只是一個嘗試，不能在代理回覆前宣稱成功。 */
 export function handoffContextDescription(sameProvider = false) {
   const lead = sameProvider
-    ? '同種代理在相容時會先嘗試續接原 session；不適合原生續接時，改由新的 session 按需讀取交接紀錄。無法確認交接資料完整時，會停止送出並提示原因。'
+    ? '同種代理在相容時會先嘗試續接原 session；不適合原生續接時，改由新的 session 按需讀取完整交接紀錄。無法確認交接資料完整時，會停止送出並提示原因。'
     : '不同代理會以新的 session 接手，並讀取完整交接紀錄。';
   return lead + '紀錄包含已保存的對話、工具結果、待辦與附件參照，供代理按需要讀取，不代表全部內容已同時載入。';
 }

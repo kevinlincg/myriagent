@@ -124,6 +124,7 @@ func (codexProvider) RefreshAccount(h *Hub, a *Account) { refreshCodexAccount(h,
 type codexSnapshot struct {
 	convID, cwd, convDir, model, effort, instructions, sessionID string
 	nativePath                                                   string
+	handoffInstructions                                          string
 	started                                                      bool
 	policy                                                       codexPolicy
 	permission                                                   string
@@ -131,6 +132,16 @@ type codexSnapshot struct {
 }
 
 func (codexProvider) Send(h *Hub, c *Conv, text string, images [][2]string) error {
+	var handoffInstructions string
+	if codexHandoffCommand(text) {
+		archive, err := h.pendingConversationHandoff(c)
+		if err != nil {
+			return err
+		}
+		if archive != nil {
+			handoffInstructions = archive.Prompt
+		}
+	}
 	a := h.account(c.Meta.AccountID)
 	if a == nil {
 		return fmt.Errorf("這個對話的帳戶已經移除，請先換一個帳戶")
@@ -172,6 +183,10 @@ func (codexProvider) Send(h *Hub, c *Conv, text string, images [][2]string) erro
 		convID: c.Meta.ID, cwd: wd, convDir: h.convDir(c.Meta.ID), model: codexOptionValue(c.Meta.Model), effort: codexOptionValue(c.Meta.Effort),
 		instructions: h.instructions(c), sessionID: c.Meta.SessionID, started: c.Meta.SessionStarted, policy: codexPolicyFor(c.Meta.Permission),
 		permission: c.Meta.Permission, ctl: codexTurnSettingsOf(c), nativePath: h.nativeResumePath(c),
+		handoffInstructions: handoffInstructions,
+	}
+	if handoffInstructions != "" {
+		snap.instructions += "\n\n" + handoffInstructions
 	}
 	if snap.model != "" {
 		p.mainModel = snap.model
@@ -309,7 +324,7 @@ func (h *Hub) codexRunTurn(ctx context.Context, p *codexProc, seq int, snap code
 	thread := p.threadID
 	h.mu.Unlock()
 
-	if thread == "" {
+	if thread == "" || snap.handoffInstructions != "" {
 		var err error
 		if thread, err = h.codexOpenThread(ctx, p, seq, snap); err != nil {
 			fail(err)
@@ -365,6 +380,9 @@ func (h *Hub) codexOpenThread(ctx context.Context, p *codexProc, seq int, snap c
 	}
 	if snap.started && snap.sessionID != "" {
 		params := codexThreadResumeParams(snap.sessionID, snap.cwd, snap.model, snap.policy)
+		if snap.handoffInstructions != "" {
+			params["developerInstructions"] = snap.instructions
+		}
 		if snap.nativePath != "" {
 			params["path"] = snap.nativePath
 		}

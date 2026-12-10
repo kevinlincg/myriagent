@@ -111,21 +111,46 @@ func readContextHandoffPending(h *Hub, c *Conv) (*contextHandoffPending, error) 
 }
 
 func (h *Hub) withConversationHandoff(c *Conv, text string) (string, error) {
-	p, err := readContextHandoffPending(h, c)
+	archive, err := h.pendingConversationHandoff(c)
 	if err != nil {
 		return "", err
 	}
-	if p == nil {
+	if archive == nil {
 		return text, nil
+	}
+	if contextHandoffControlCommand(c, text) {
+		return text, nil
+	}
+	c.handoffDelivered = true
+	return archive.Prompt + "\n\n" + text, nil
+}
+
+func codexHandoffCommand(text string) bool {
+	t := strings.TrimSpace(text)
+	return t == "/compact" || t == "/review" || strings.HasPrefix(t, "/review ")
+}
+
+func contextHandoffControlCommand(c *Conv, text string) bool {
+	return c.Meta.Provider == "Codex" && codexHandoffCommand(text) ||
+		c.Meta.Provider == "Grok" && strings.TrimSpace(text) == "/compact"
+}
+
+func (h *Hub) pendingConversationHandoff(c *Conv) (*conversationHandoff, error) {
+	p, err := readContextHandoffPending(h, c)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, nil
 	}
 	archive, err := h.loadConversationHandoff(c)
 	if err != nil {
-		return "", fmt.Errorf("完整交接資料無法讀取，尚未送出：%w", err)
+		return nil, fmt.Errorf("完整交接資料無法讀取，尚未送出：%w", err)
 	}
 	if archive == nil {
-		return "", fmt.Errorf("完整交接資料不存在，尚未送出")
+		return nil, fmt.Errorf("完整交接資料不存在，尚未送出")
 	}
-	return archive.Prompt + "\n\n" + text, nil
+	return archive, nil
 }
 
 func contextHandoffDone(c *Conv) <-chan struct{} {
@@ -306,7 +331,8 @@ func init() {
 
 // 先清理結束的這一輪，之後切換 hook 新建立的交接標記才不會被誤刪。
 func (h *Hub) completeContextHandoffTurn(c *Conv, outcome string) {
-	if outcome == turnCompleted && loadContextHandoffPending(h, c) {
+	if outcome == turnCompleted && c.handoffDelivered && loadContextHandoffPending(h, c) {
 		_ = os.Remove(contextHandoffPath(h, c))
 	}
+	c.handoffDelivered = false
 }

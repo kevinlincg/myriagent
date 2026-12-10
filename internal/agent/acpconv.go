@@ -15,7 +15,7 @@ import (
 )
 
 // 這個檔是 ACP 代理（Grok、Antigravity）共用的對話流程：一個對話一個常駐程序，
-// 第一則訊息 session/new、程序重開後 session/resume（找不到就改開新對話並附上前文節錄）；
+// 第一則訊息 session/new、程序重開後依 capability 續接（無法恢復就改開新對話並附上完整交接索引）；
 // 一輪＝session/prompt（要等這一輪結束才回應：stopReason＋用量），串流內容由 session/update 通知送來；
 // 核准（session/request_permission）、提問、計畫確認畫成卡片；停止＝session/cancel（通知），等不到回應就結束程序樹。
 // 模型、推理強度、權限模式在同一個程序裡即時切換（各家的方法不同，見 grokconv.go、agyconv.go）。
@@ -340,6 +340,22 @@ func (h *Hub) acpPrepare(convID string, p *acpProc, ctx context.Context, text st
 	method := "session/prompt"
 	var params map[string]any
 	if p.fl.key() == "Grok" && strings.TrimSpace(text) == "/compact" {
+		if lost {
+			// 壓縮沒有一般 prompt 可帶交接索引；把完整資料保留到下一則一般訊息。
+			_, archiveErr := h.buildConversationHandoff(c)
+			if archiveErr == nil {
+				if account := h.account(c.Meta.AccountID); account != nil {
+					archiveErr = saveContextHandoffPending(h, c, account, false)
+				} else {
+					archiveErr = fmt.Errorf("目前帳戶已移除")
+				}
+			}
+			if archiveErr != nil {
+				c.errorItem("無法保存完整交接資料，已停止送出：" + archiveErr.Error())
+				h.endTurn(c)
+				return
+			}
+		}
 		// 手動壓縮：同一個收尾流程，改送 _x.ai/compact_conversation（GrokAcpRules.MethodCompact）
 		method, params, p.compact = "_x.ai/compact_conversation", map[string]any{"sessionId": p.sessionID}, true
 	} else {

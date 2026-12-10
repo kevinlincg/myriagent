@@ -170,6 +170,7 @@ func (h *Hub) startHiddenTurn(c *Conv, text string) {
 		return
 	}
 	c.turnStartIndex, c.turnBounded = len(c.Items), true
+	c.handoffDelivered = false
 	c.running, c.stopping = true, false
 	c.startedAt = nowMs()
 	c.status = "思考中…"

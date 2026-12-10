@@ -10,7 +10,8 @@ test('完整交接說明只承諾已保存內容按需要讀取，同代理僅�
   const same = A.handoffContextDescription(true);
   const cross = A.handoffContextDescription(false);
   assert.match(same, /先嘗試續接原 session/);
-  assert.match(same, /無法續接時/);
+  assert.match(same, /不適合原生續接時/);
+  assert.match(same, /無法確認交接資料完整時，會停止送出/);
   assert.match(cross, /不同代理會以新的 session/);
   for (const text of [same, cross]) {
     assert.match(text, /已保存的對話、工具結果、待辦與附件參照/);
