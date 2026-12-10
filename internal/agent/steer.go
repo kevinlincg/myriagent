@@ -66,7 +66,11 @@ func (h *Hub) canSteer(c *Conv) bool {
 
 // trySteer：執行中送出的訊息直接插進這一輪；插不進去（回 false）就由呼叫端排進佇列等這一輪結束
 func (h *Hub) trySteer(c *Conv, text string) bool {
-	if !h.canSteer(c) {
+	return h.tryClaudeSteer(c, text, false)
+}
+
+func (h *Hub) tryClaudeSteer(c *Conv, text string, explicit bool) bool {
+	if !h.canSteer(c) && !(explicit && h.explicitClaudeSteerReady(c)) {
 		return false
 	}
 	uuid := newUUID()

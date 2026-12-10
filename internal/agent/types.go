@@ -275,8 +275,10 @@ type Item struct {
 }
 
 type QueuedMessage struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
+	ID              string  `json:"id"`
+	Text            string  `json:"text"`
+	EditText        *string `json:"editText,omitempty"`
+	AttachmentCount int     `json:"attachmentCount"`
 	// 排隊時一起取走的附件（輸入區那一份已經清空）；輪到這則時才送出（attachcmds.go）
 	atts []*attachment
 	// 畫面與佇列顯示的文字（語音訊息的「語音訊息（0:12）」）；空＝同 Text
