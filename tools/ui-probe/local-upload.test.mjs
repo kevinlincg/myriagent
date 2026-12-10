@@ -162,6 +162,8 @@ test('重連時草稿存不進sessionStorage就不重載，也不能在未ready�
   assert.match(messages[0].text, /無法保存草稿/);
   assert.equal(api.post({ cmd: 'send', conversationId: 'c1111111111111111', text: '保留文字' }), null);
   assert.equal(sockets[1].sent.length, 0);
+  assert.match(messages.at(-1).text, /保留未送出的內容/);
+  assert.doesNotMatch(messages.at(-1).text, /等重新連線/);
 });
 
 
