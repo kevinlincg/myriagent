@@ -105,13 +105,7 @@ func (s *Server) handleThumbMissing(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, "invalid")
 		return
 	}
-	if v := q.Get("limit"); v != "" {
-		limit, err = strconv.Atoi(v)
-		if err != nil || limit < 1 || limit > 200 {
-			apiError(w, 400, "invalid")
-			return
-		}
-	}
+	limit = mediaMissingLimit(q.Get("limit"))
 	if v := q.Get("before"); v != "" {
 		parts := strings.SplitN(v, "_", 2)
 		if len(parts) != 2 || len(parts[0]) > 19 || !syncproto.IsMediaRef(parts[1]) {
@@ -149,3 +143,15 @@ func (s *Server) handleThumbMissing(w http.ResponseWriter, r *http.Request) {
 }
 
 func shaHexBytes(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
+
+// MissingLimit 同 C#：不是無符號十進位數字用預設，合法數字夾到1～200。
+func mediaMissingLimit(v string) int {
+	if v == "" || strings.IndexFunc(v, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+		return 200
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 200
+	}
+	return min(200, max(1, n))
+}
