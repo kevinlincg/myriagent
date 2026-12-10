@@ -4,6 +4,7 @@
 import AppKit
 import UserNotifications
 import WebKit
+import ImageIO
 
 let dataDir = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Application Support/Myriagent")
@@ -50,6 +51,36 @@ func ensureAgent() -> String? {
     return nil
 }
 
+/// 只在明確的貼上動作呼叫；文字、檔案拷貝留給 WebKit 原本的貼上流程。
+func clipboardScreenshotPNG(_ board: NSPasteboard) -> Data? {
+    if let text = board.string(forType: .string), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
+    if board.availableType(from: [.fileURL, NSPasteboard.PasteboardType("NSFilenamesPboardType")]) != nil { return nil }
+    let maximum = 30 * 1024 * 1024
+    guard let input = board.data(forType: .png) ?? board.data(forType: .tiff),
+          !input.isEmpty, input.count <= maximum,
+          let source = CGImageSourceCreateWithData(input as CFData, nil),
+          let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
+          let height = properties[kCGImagePropertyPixelHeight] as? NSNumber,
+          width.int64Value > 0, height.int64Value > 0,
+          width.int64Value <= 32768, height.int64Value <= 32768,
+          width.int64Value * height.int64Value <= 64_000_000 else { return nil }
+    if CGImageSourceGetType(source) as String? == "public.png" { return input }
+    guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+    let output = NSMutableData()
+    guard let destination = CGImageDestinationCreateWithData(output, "public.png" as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(destination, image, nil)
+    guard CGImageDestinationFinalize(destination), output.length <= maximum else { return nil }
+    return output as Data
+}
+
+/// 測試視窗直接開暫存 agent，避免安裝或重啟使用中的 LaunchAgent。
+func isolatedShellURL() -> URL? {
+    guard let raw = ProcessInfo.processInfo.environment["MYRIAGENT_SHELL_URL"], let url = URL(string: raw),
+          ["http", "https"].contains(url.scheme ?? ""), ["127.0.0.1", "localhost", "::1"].contains(url.host ?? "") else { return nil }
+    return url
+}
+
 final class WindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     let window: NSWindow
     let webView: WKWebView
@@ -58,7 +89,7 @@ final class WindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNaviga
     init(url: URL) {
         home = url
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
+        config.websiteDataStore = isolatedShellURL() == nil ? .default() : .nonPersistent()
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
         let content = WKUserContentController()
         config.userContentController = content
@@ -72,7 +103,9 @@ final class WindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNaviga
         window.titlebarAppearsTransparent = false
         window.contentView = webView
         window.delegate = self
-        window.setFrameAutosaveName("MyriagentMain")
+        #if !CLIPBOARD_TESTS
+        if isolatedShellURL() == nil { window.setFrameAutosaveName("MyriagentMain") }
+        #endif
         window.isReleasedWhenClosed = false
         webView.uiDelegate = self
         webView.navigationDelegate = self
@@ -112,9 +145,10 @@ final class WindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNaviga
 
     // agent 重開時網頁連不上：過一下重新載入
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self else { return }
-            if let u = ensureAgent(), let url = URL(string: u) { self.webView.load(URLRequest(url: url)) }
+            if let url = isolatedShellURL() ?? ensureAgent().flatMap(URL.init(string:)) { self.webView.load(URLRequest(url: url)) }
         }
     }
 
@@ -163,6 +197,29 @@ final class WindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNaviga
         }
     }
 
+    /// WebKit 的 textarea 在部分 Mac 版本只收到 TIFF，不會產生可附加的 File。
+    /// 先確認焦點在輸入框，再把 PNG／TIFF 統一送進原本的貼圖流程。
+    func pasteScreenshot(from board: NSPasteboard, completion: @escaping (Bool) -> Void) {
+        // 在使用者按貼上的當下取快照；普通文字同步交回原生 paste，不等 WebKit 往返。
+        guard let png = clipboardScreenshotPNG(board) else { completion(false); return }
+        let responder = window.firstResponder
+        webView.evaluateJavaScript("window.myriagentBeginClipboardPaste && window.myriagentBeginClipboardPaste()") { [weak self] result, _ in
+            guard let self, let request = result as? String, !request.isEmpty else { completion(true); return }
+            guard self.window.firstResponder === responder,
+                  let args = try? JSONSerialization.data(withJSONObject: [request, "data:image/png;base64," + png.base64EncodedString(), "貼上的截圖.png"]),
+                  let arguments = String(data: args, encoding: .utf8) else {
+                let requestJSON = try? JSONSerialization.data(withJSONObject: [request])
+                if let data = requestJSON, let list = String(data: data, encoding: .utf8) {
+                    self.webView.evaluateJavaScript("window.myriagentEndClipboardPaste && window.myriagentEndClipboardPaste(\(list)[0])")
+                }
+                completion(true)
+                return
+            }
+            // 送達時網頁再次核對同一個焦點請求；FileReader 完成前維持送出閘門。
+            self.webView.evaluateJavaScript("window.myriagentPasteClipboardImage && window.myriagentPasteClipboardImage(...\(arguments))") { _, _ in completion(true) }
+        }
+    }
+
     func show() {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -174,6 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
+        if ProcessInfo.processInfo.environment["MYRIAGENT_SHELL_URL"] != nil { open(isolatedShellURL()?.absoluteString); return }
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         DispatchQueue.global().async {
@@ -238,7 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         edit.addItem(.separator())
         edit.addItem(withTitle: "剪下", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "拷貝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "貼上", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "貼上", action: #selector(AppDelegate.pasteFromClipboard(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "全選", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
         menu.addItem(editItem)
@@ -260,11 +318,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.mainMenu = menu
     }
 
+    @objc func pasteFromClipboard(_ sender: Any?) {
+        let standardPaste = { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: sender) }
+        guard let main, NSApp.keyWindow === main.window else { _ = standardPaste(); return }
+        let named = ProcessInfo.processInfo.environment["MYRIAGENT_SHELL_PASTEBOARD"]
+        let board = named.map { NSPasteboard(name: NSPasteboard.Name($0)) } ?? .general
+        main.pasteScreenshot(from: board) { handled in if !handled { _ = standardPaste() } }
+    }
+
     @objc func reload() { main?.webView.reload() }
 }
 
+// 原生剪貼簿測試以同一份實作編譯，但不啟動 app 或背景服務。
+#if CLIPBOARD_TESTS
+do { try ClipboardTests.run() } catch { fatalError("剪貼簿測試失敗：\(error)") }
+#else
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.regular)
 app.run()
+
+#endif
