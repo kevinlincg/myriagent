@@ -223,7 +223,7 @@ func (s *syncer) statusLocked() map[string]any {
 		return nil
 	}
 	st := map[string]any{"state": s.state, "detail": nilIfEmpty(s.detail), "pending": s.pub.pendingCount(), "lastSyncAt": nil, "clockSkewMs": nil,
-		"deviceId": nil, "deviceFingerprint": nil, "hubFingerprint": nil, "pairing": nil, "confirm": nil, "remoteSupported": true, "peer": false}
+		"deviceId": nil, "deviceFingerprint": nil, "hubFingerprint": nil, "pairing": nil, "confirm": nil, "remoteSupported": true, "peer": s.conn != nil && s.conn.features[syncproto.FeaturePeer]}
 	l := s.localLocked()
 	st["local"] = map[string]any{"paused": l.Paused, "remotePaused": l.RemotePaused, "remoteControlLevel": orDefault(l.RemoteControlLevel, "Off"),
 		"allowRemoteFullAccess": l.AllowRemoteFullAccess, "notifyRemoteActions": l.NotifyRemoteActions}
