@@ -253,8 +253,8 @@ func (g *gateway) forward(bc *browserConn, browserCID string, cmd map[string]any
 	projected, _ := syncproto.Project(cmd)
 	if name == "setAccount" {
 		logical, _ := projected["accountId"].(string)
-		dev, local, _ := g.localAccount(logical)
-		if dev != c.deviceID {
+		local, acct := g.localAccountOn(logical, c.deviceID)
+		if acct == nil {
 			g.resultTo(bc, browserCID, "rejected", syncproto.CodeInvalid, "那台電腦沒有這個帳戶", nil)
 			return cmdResult{Accepted: true}
 		}

@@ -86,6 +86,10 @@ func (h *Hub) ar() *acctRuntime {
 // usageObserverHooks：各功能登記的用量觀察者（init 時 append）
 var usageObserverHooks []func(h *Hub, a *Account, s *usageSnapshot)
 
+// 共享用量的查詢閘門與身分檢查結果（皆在 h.mu 底下呼叫）。
+var usagePollGate func(*Hub, *Account) bool
+var probeObserverHook func(*Hub, *Account, *probeResult)
+
 func init() {
 	// 結束時把用量歷史、token 計數、分段紀錄寫回
 	registerShutdownHook(func(h *Hub) {
@@ -223,6 +227,7 @@ func (h *Hub) refreshAndWait(a *Account, includeStatus bool, reason string) <-ch
 // probeInput：查詢需要的資料（在鎖內複製，查詢在鎖外跑）
 type probeInput struct {
 	acct          Account // 複本（只用來算環境與資料夾）
+	skipUsage     bool    // 用量閘門說這台這次不查用量（共享用量由別台查；usagegate.go）
 	provider      string
 	status        string
 	includeStatus bool
@@ -253,6 +258,7 @@ type probeResult struct {
 	staleSet      bool
 	staleErr      string
 	pendingStatus string // 這次沒做成、下次輪詢以這個理由補查
+	orgID         string // Claude auth status 的 orgId（帳戶目錄的身分鍵用；不合格的是空字串）
 }
 
 func (r *probeResult) setStatus(status, text string) {
@@ -276,6 +282,12 @@ func (h *Hub) startRefresh(a *Account, includeStatus bool, reason string) {
 		cacheDir: r.cacheDir, timeout: r.probeTimeout,
 	}
 	in.acct.rt = accountRuntime{}
+	if f := usagePollGate; f != nil && !f(h, a) {
+		in.skipUsage = true
+		if a.Provider == "Claude" {
+			in.http = nil // Claude 的用量查詢只在有 http 時做
+		}
+	}
 	if a.LastIdentity != nil {
 		c := *a.LastIdentity
 		in.cache = &c
@@ -300,6 +312,9 @@ func (h *Hub) startRefresh(a *Account, includeStatus bool, reason string) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		defer h.kick()
+		if f := probeObserverHook; f != nil {
+			f(h, a, &res)
+		}
 		h.finishRefresh(a, res)
 	}()
 }
@@ -640,6 +655,7 @@ func probeClaudeAccount(in probeInput) probeResult {
 			}
 			st, email, plan := evaluateClaudeAuthStatus(res.stdout + "\n" + res.stderr)
 			r.email, r.plan = email, firstNonBlank(detailedPlan, plan)
+			r.orgID = claudeAuthOrgID(res.stdout)
 			if st == "error" {
 				r.setStatus("error", "檢查失敗："+describeClaudeAuthStatusFailure(res.stderr, res.timedOut))
 			} else {
@@ -825,6 +841,9 @@ func probeCodexAccount(in probeInput) probeResult {
 	if st != "ready" {
 		return r
 	}
+	if in.skipUsage {
+		return r
+	}
 	limits, err := c.callMap(in.ctx, "account/rateLimits/read", nil, 30*time.Second)
 	if in.ctx.Err() != nil {
 		return probeResult{}
@@ -941,6 +960,9 @@ func parseAgyCredits(res cliResult) string {
 
 func probeAgyAccount(in probeInput) probeResult {
 	var r probeResult
+	if in.skipUsage {
+		return r
+	}
 	if in.cliPath == "" {
 		r.setStatus("notInstalled", "")
 		return r
@@ -1034,6 +1056,10 @@ func probeGrokAccount(in probeInput) probeResult {
 	st, email := evaluateGrokAuthInfo(info)
 	r.email = email
 	if st != "ready" {
+		r.setStatus(st, "")
+		return r
+	}
+	if in.skipUsage {
 		r.setStatus(st, "")
 		return r
 	}

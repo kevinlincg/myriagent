@@ -270,12 +270,12 @@ func nilIfBlank(s string) any {
 	return s
 }
 
-// accountViews：瀏覽器版的帳戶一律是邏輯帳戶（Go 版一台電腦的一個本機帳戶就是一個）：id＝logicalId，devices 是帳戶 × 電腦矩陣的一列
+// accountViews：瀏覽器版的帳戶一律是邏輯帳戶：先列帳戶目錄裡的（accounts_views.go），再列還沒進目錄的本機帳戶（以推得的 id，一台一列）
 func (g *gateway) accountViews() []map[string]any {
 	ids := make([]string, 0, len(g.devices))
 	active := 0
 	for id, d := range g.devices {
-		if d.row.RevokedAt == 0 {
+		if d.row.RevokedAt == 0 && !d.row.Removed {
 			ids = append(ids, id)
 			if len(d.accounts) > 0 {
 				active++
@@ -283,18 +283,15 @@ func (g *gateway) accountViews() []map[string]any {
 		}
 	}
 	sort.Slice(ids, func(i, j int) bool { return g.devices[ids[i]].row.CreatedAt < g.devices[ids[j]].row.CreatedAt })
-	out := []map[string]any{}
+	out := g.catalogAccountViews()
 	for _, id := range ids {
 		d := g.devices[id]
 		for _, a := range d.accounts {
 			local, _ := a["id"].(string)
-			if local == "" {
+			if local == "" || g.legacyHidden(id, a) {
 				continue
 			}
-			v := map[string]any{}
-			for k, x := range a {
-				v[k] = x
-			}
+			v := legacyAccountView(a)
 			lid := syncproto.LogicalAccountID(id, local)
 			v["id"], v["logicalId"], v["remoteOnly"], v["isSystemDefault"], v["configDirectory"] = lid, lid, false, false, nil
 			v["safeMode"], v["existingFolder"] = false, false
@@ -306,6 +303,7 @@ func (g *gateway) accountViews() []map[string]any {
 			}
 			delete(v, "programs")
 			delete(v, "subagentList")
+			delete(v, "otherSessions")
 			status, _ := a["status"].(string)
 			statusText, _ := a["statusText"].(string)
 			v["devices"] = []map[string]any{{"deviceId": id, "deviceName": d.row.Name, "self": false, "status": status, "statusText": statusText,
@@ -318,15 +316,18 @@ func (g *gateway) accountViews() []map[string]any {
 	return out
 }
 
-// localAccount：邏輯帳戶 → (電腦, 本機帳戶)
+// localAccount：邏輯帳戶 → (電腦, 本機帳戶)（目錄帳戶挑最適合的那台；不在目錄的以推得的 id 比對）
 func (g *gateway) localAccount(logical string) (deviceID, local string, acct map[string]any) {
+	if dev, l, a, ok := g.catalogLocal(logical); ok {
+		return dev, l, a
+	}
 	for id, d := range g.devices {
 		if d.row.RevokedAt != 0 {
 			continue
 		}
 		for _, a := range d.accounts {
 			l, _ := a["id"].(string)
-			if l != "" && syncproto.LogicalAccountID(id, l) == logical {
+			if l != "" && syncproto.LogicalAccountID(id, l) == logical && !g.legacyHidden(id, a) {
 				return id, l, a
 			}
 		}
@@ -370,7 +371,7 @@ func (g *gateway) summaryView(c *convState, loc *time.Location) map[string]any {
 		wd = c.sum.WorkingDirectory
 	}
 	updated := c.displayUpdated()
-	return map[string]any{"id": c.id, "accountId": syncproto.LogicalAccountID(c.deviceID, c.sum.AccountID), "provider": c.sum.Provider,
+	return map[string]any{"id": c.id, "accountId": g.logicalOf(c.deviceID, c.sum.AccountID), "provider": c.sum.Provider,
 		"title": c.sum.Title, "group": groupLabel(time.UnixMilli(updated).In(loc), time.Now().In(loc)), "updatedAt": updated,
 		"workingDirectory": wd, "customFolder": c.sum.CustomFolder, "running": online && c.sum.Running, "waiting": c.sum.Waiting,
 		"unread": c.unread, "deviceId": c.deviceID, "deviceName": g.deviceName(c.deviceID), "deviceOnline": online}
@@ -413,7 +414,7 @@ func (g *gateway) headerView(c *convState) map[string]any {
 	}
 	online := g.deviceOnline(c.deviceID)
 	h["id"] = c.id
-	h["accountId"] = syncproto.LogicalAccountID(c.deviceID, c.sum.AccountID)
+	h["accountId"] = g.logicalOf(c.deviceID, c.sum.AccountID)
 	h["provider"] = c.sum.Provider
 	h["title"] = c.sum.Title
 	h["deviceId"] = c.deviceID

@@ -54,13 +54,17 @@ func (g *gateway) newDraft(bc *browserConn, accountID string, paneID any, device
 		return cmdResult{Error: "not_available"}
 	}
 	if syncproto.IsDeviceID(deviceID) && g.devices[deviceID] != nil && deviceID != dev {
-		// 選了別台電腦：改用那台的第一個同種帳戶（沒有就照帳戶的電腦）
+		// 選了別台電腦：同一個邏輯帳戶在那台有連結就用它，否則改用那台的第一個同種帳戶（沒有就照帳戶的電腦）
 		provider, _ := acct["provider"].(string)
-		for _, a := range g.devices[deviceID].accounts {
-			if p, _ := a["provider"].(string); p == provider {
-				l, _ := a["id"].(string)
-				accountID, dev, acct = syncproto.LogicalAccountID(deviceID, l), deviceID, a
-				break
+		if _, a := g.localAccountOn(accountID, deviceID); a != nil {
+			dev, acct = deviceID, a
+		} else {
+			for _, a := range g.devices[deviceID].accounts {
+				if p, _ := a["provider"].(string); p == provider {
+					l, _ := a["id"].(string)
+					accountID, dev, acct = g.logicalOf(deviceID, l), deviceID, a
+					break
+				}
 			}
 		}
 	}
@@ -183,6 +187,9 @@ func (g *gateway) draftCommand(bc *browserConn, browserCID, name, id string, cmd
 		}
 	case "setAccount":
 		dev, _, acct := g.localAccount(str("accountId"))
+		if _, a := g.localAccountOn(str("accountId"), d.deviceID); a != nil {
+			dev, acct = d.deviceID, a // 目前這台也有這個帳戶：留在這台
+		}
 		if acct == nil {
 			return cmdResult{Error: "invalid"}
 		}
@@ -226,7 +233,7 @@ func (g *gateway) draftSend(bc *browserConn, browserCID string, d *draft, text s
 		bc.send(map[string]any{"type": "sendRejected", "conversationId": d.id, "text": text})
 		return cmdResult{Accepted: true}
 	}
-	_, local, acct := g.localAccount(d.accountID)
+	local, acct := g.localAccountOn(d.accountID, d.deviceID)
 	if acct == nil {
 		return cmdResult{Error: "invalid"}
 	}

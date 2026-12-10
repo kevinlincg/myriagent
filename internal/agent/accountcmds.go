@@ -12,6 +12,14 @@ import (
 
 func init() {
 	registerCommand("accountAdd", func(h *Hub, v *View, _ *Conv, msg map[string]any) {
+		if logical, present := msg["logicalAccountId"]; present && logical != nil {
+			id, ok := logical.(string)
+			if !ok {
+				return
+			}
+			h.claimCatalogAccount(v, id, str(msg, "label"), str(msg, "color"))
+			return
+		}
 		if dir, ok := msg["directory"].(string); ok && dir != "" && trimSpace(dir) != "" {
 			h.addExistingAccount(v, str(msg, "provider"), str(msg, "label"), str(msg, "color"), dir)
 			return
@@ -116,6 +124,10 @@ func (h *Hub) toastLevel(v *View, text, level string) {
 // addAccount：新增獨立帳戶（建立隔離的設定資料夾）並立即開始登入。不能新增隔離帳戶的種類改為加入本機預設帳戶
 // （已經有了就說明），檢查狀態、沒登入才開始登入。呼叫時持有 h.mu
 func (h *Hub) addAccount(v *View, provider, label, color string) *Account {
+	return h.createAccount(v, provider, label, color, true)
+}
+
+func (h *Hub) createAccount(v *View, provider, label, color string, login bool) *Account {
 	if _, ok := providerNames[provider]; !ok || !h.providerAvailable(provider) {
 		h.toastLevel(v, "這一版還不支援這種帳戶："+provider, "error")
 		return nil
@@ -169,7 +181,9 @@ func (h *Hub) addAccount(v *View, provider, label, color string) *Account {
 	h.accounts = append(h.accounts, a)
 	h.saveAccounts()
 	h.pushAccounts()
-	h.startLogin(a)
+	if login {
+		h.startLogin(a)
+	}
 	return a
 }
 
