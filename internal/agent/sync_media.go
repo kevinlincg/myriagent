@@ -142,14 +142,14 @@ func init() {
 					raw = parts[2]
 					u, err := url.Parse(html.UnescapeString(raw))
 					if err != nil {
-						return ""
+						return boundary
 					}
 					if u.Query().Get("path") == "" {
 						return boundary + raw
 					}
 					ref := issue(u.Query().Get("path"), "")
 					if ref == "" {
-						return ""
+						return boundary
 					}
 					prefix := "/m/"
 					suffix := ""
