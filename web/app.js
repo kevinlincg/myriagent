@@ -705,7 +705,7 @@ function handle(m) {
     case 'steerCancelled': { flushConv(id); const cv = ws.getConv(id); if (cv) cv.composer.putBack(m.text || ''); break; }
     // CLI 已接受舊輪次的引導，但對話已切換：只收掉待確認狀態，不把內容送到新輪次。
     case 'sendAccepted': { flushConv(id); const cv = ws.getConv(id); if (cv) cv.settleSending({ kind: 'User', html: m.html }); break; }
-    case 'sendRejected': { flushConv(id); const cv = ws.getConv(id); if (cv) { cv.failSending(m.text, failureOf({ reason: m.reason })); cv.restoreText(m.text); } break; }
+    case 'sendRejected': { flushConv(id); const cv = ws.getConv(id); if (cv) { if (m.parallelTask === true) cv.composer.onParallelSettled(m.text, 'rejected', '', m.reason); else { cv.failSending(m.text, failureOf({ reason: m.reason })); cv.restoreText(m.text); } } break; }
     case 'peerUpload': if (!devfiles.onPeerUpload(m)) onPeerUpload(m); break; // 〔桌面遠端操作〕宿主代傳的上傳結果（composer.js）
     case 'draftSnapshotRequest':
       post({ cmd: 'draftSnapshot', requestId: m.requestId, drafts: ws.draftTexts() });

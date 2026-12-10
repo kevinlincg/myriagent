@@ -1653,11 +1653,12 @@ export class Composer {
    * 對話欄裡沒有送出的那則按「重新送出」：同樣的閘門；輸入框裡剛好是被退回的同一段字時一起清掉（免得之後又送一次）。
    * 附件照輸入區現在的（被拒時宿主把附件還回輸入區）
    */
-  onParallelSettled(text, state, code) {
+  onParallelSettled(text, state, code, reason) {
     if (state === 'done') return;
     // 支線沒有主線的送出中泡泡；拒絕／結果不明時另留一份全文，不能丟掉已清空的任務。
-    if (this.conv.addSending) this.conv.addSending(text, 0, { tracked: true });
-    if (this.conv.failSending) this.conv.failSending(text, failureOf({ state, code }));
+    const entry = this.conv.addSending?.(text, 0, { tracked: true, sendMode: 'branch' });
+    if (entry && this.conv.failEntry) this.conv.failEntry(entry, failureOf({ state, code, reason }));
+    else if (this.conv.failSending) this.conv.failSending(text, failureOf({ state, code, reason }));
     if (state === 'rejected') this.restoreText(text);
     if (state === 'unknown') this.showSettle('無法確認支線是否已建立，請先查看原對話的支線通知，再決定是否重送');
   }

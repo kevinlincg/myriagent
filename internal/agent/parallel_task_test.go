@@ -320,3 +320,32 @@ func TestParallelTaskPreparingRestartRetainsUnexecutedRequest(t *testing.T) {
 		t.Fatal("保留未執行任務，不能重啟後偷偷再開CLI")
 	}
 }
+
+func TestParallelPreparationFailureNeverStartsBareContextOnRetry(t *testing.T) {
+	h, tv, log := newCodexTestHub(t)
+	account := codexAccountID(h)
+	src := &Conv{Meta: ConvMeta{ID: "c1111111111111111", Provider: "Codex", AccountID: account, Permission: "Ask", CustomFolder: true, WorkingDirectory: filepath.Join(t.TempDir(), "missing")}}
+	src.init()
+	src.addItem("User").Text = "不能遺失的來源知識"
+	h.mu.Lock()
+	h.convs[src.Meta.ID] = src
+	h.mu.Unlock()
+	tv.send(map[string]any{"cmd": "parallelTask", "conversationId": src.Meta.ID, "text": "保留這個支線需求"})
+	ack := tv.wait("已保存支線", func(m map[string]any) bool { return m["type"] == "parallelTaskCreated" })
+	id := ack["childConversationId"].(string)
+	waitCond(t, h, "支線明確失敗", func() bool {
+		c := h.convs[id]
+		if c == nil || c.running || contextHandoffActive(c) {
+			return false
+		}
+		st, e := h.readParallelTask(c)
+		return e == nil && st.Status == turnFailed && !st.Prepared
+	})
+	tv.send(map[string]any{"cmd": "send", "conversationId": id, "text": "重試也不能變裸上下文"})
+	tv.wait("保留重試輸入", func(m map[string]any) bool {
+		return m["type"] == "sendRejected" && m["text"] == "重試也不能變裸上下文"
+	})
+	if len(codexCalls(t, log, "thread/start")) != 0 || len(codexCalls(t, log, "turn/start")) != 0 {
+		t.Fatal("準備未完成不能啟動新CLI")
+	}
+}

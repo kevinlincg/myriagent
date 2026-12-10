@@ -1528,7 +1528,7 @@ export class ConvView {
    * 按下送出（composer.send 照 sendrules.showsSending 決定）：宿主的使用者訊息到之前，先在所有項目之後畫一則虛線框、寫著「送出中…」的。
    * 宿主檢查資料夾、存檔、插進這一輪，遠端還要繞伺服器與那台電腦一圈；那些都做完之前畫面不會停在什麼都沒有
    */
-  addSending(text, files, { tracked = false } = {}) {
+  addSending(text, files, { tracked = false, sendMode = null } = {}) {
     const t = String(text || '').trim();
     let afterSeq = null;
     for (const it of this.items.values()) if (typeof it.seq === 'number' && (afterSeq === null || it.seq > afterSeq)) afterSeq = it.seq;
@@ -1542,7 +1542,7 @@ export class ConvView {
     if (files > 0) node._box.append(h('div', { class: 'sending-files', text: '附 ' + files + ' 個檔案' }));
     node._meta = node.querySelector('.u-meta');
     // state：pending（送出中）→ accepted（遠端已送到那台電腦）／failed（沒有送出）／unknown（不確定有沒有送出）
-    const entry = { key: sendKey(t), text: t, files: files > 0 ? files : 0, afterSeq, node, timer: 0, state: 'pending', failure: null };
+    const entry = { key: sendKey(t), text: t, files: files > 0 ? files : 0, afterSeq, node, timer: 0, state: 'pending', failure: null, sendMode };
     this.renderSendingState(entry);
     // 本機的一直沒有回應就標成不確定；遠端的由指令追蹤在 150 秒時給結果不明（composer.onSendSettled）
     if (!tracked) entry.timer = setTimeout(() => this.failEntry(entry, failureOf({ state: 'timeout' }), true), SENDING_TIMEOUT_MS);
@@ -1550,6 +1550,7 @@ export class ConvView {
     this.sendingEl.append(node);
     if (entranceAllowed(1)) replayClass(node, 'fx-in', ENTER_FX_MS);
     this.afterChange(false);
+    return entry;
   }
 
   /** 泡泡下方的狀態：送出中、已送到那台電腦，或沒有送出／不確定（原因＋重新送出、放回輸入框、移除） */
@@ -1568,7 +1569,7 @@ export class ConvView {
     meta.append(
       h('span', { class: 'sending-fail', role: 'alert' }, icon('warning'), h('span', { class: 'sending-fail-text', text: entry.failure ? entry.failure.label : '沒有送出' })),
       h('span', { class: 'sending-acts' },
-        act('primary sending-resend', '重新送出', '再送一次這則訊息', () => this.composer.resend(entry.text)),
+        act('primary sending-resend', entry.sendMode === 'branch' ? '重開支線' : '重新送出', '再送一次這則訊息', () => this.composer.resend(entry.text, entry.sendMode || undefined)),
         act('sending-putback', '放回輸入框', '把這則訊息放回輸入框修改', () => { this.composer.putBack(entry.text); this.removeSending(entry); }),
         act('sending-remove', '移除', '移除這則沒有送出的訊息', () => this.removeSending(entry))));
   }
