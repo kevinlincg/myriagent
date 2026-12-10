@@ -13,6 +13,7 @@ func TestLayoutOldTargetCapabilityRejected(t *testing.T) {
 	g := l.gw
 	a, b := syncproto.NewDeviceID(), syncproto.NewDeviceID()
 	ca, cb := peerConn(a, syncproto.FeaturePeer, syncproto.FeatureCmd), peerConn(b, syncproto.FeaturePeer, syncproto.FeatureCmd)
+	cb.nonceS = "N1"
 	ca.out = make(chan deviceOut, 512)
 	cb.out = make(chan deviceOut, 512)
 	t.Cleanup(func() { g.mu.Lock(); delete(g.devices, a); delete(g.devices, b); g.mu.Unlock() })
