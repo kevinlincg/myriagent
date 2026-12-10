@@ -293,7 +293,10 @@ const (
 
 // ClampSegment：從 start 起最多 8 MB；end<0（開放式）或更遠時縮成 8 MB
 func ClampSegment(start, end int64) (int64, int64) {
-	limit := start + MaxSegmentBytes - 1
+	limit := int64(1<<63 - 1)
+	if start <= limit-(MaxSegmentBytes-1) {
+		limit = start + MaxSegmentBytes - 1
+	}
 	if end >= 0 && end < limit {
 		return start, end
 	}
@@ -351,7 +354,7 @@ func isAttrChar(b byte) bool {
 	return b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || strings.IndexByte(attrPunct, b) >= 0
 }
 
-// EncodeFileName：X-File-Name 的值：UTF-8'' 加 UTF-8 位元組的百分比編碼（RFC 8187；HTTP 標頭只能 ASCII）。不清理
+// EncodeFileName：X-File-Name 的值：UTF-8” 加 UTF-8 位元組的百分比編碼（RFC 8187；HTTP 標頭只能 ASCII）。不清理
 func EncodeFileName(name string) string {
 	var b strings.Builder
 	b.WriteString("UTF-8''")
@@ -458,7 +461,7 @@ func utf16Len(s string) int {
 	return n
 }
 
-// ContentDisposition：attachment 或 inline，有檔名時加 ASCII 後備的 filename="…" 與 filename*=UTF-8''…
+// ContentDisposition：attachment 或 inline，有檔名時加 ASCII 後備的 filename="…" 與 filename*=UTF-8”…
 func ContentDisposition(fileName string, attachment bool) string {
 	d := "inline"
 	if attachment {

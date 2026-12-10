@@ -131,6 +131,9 @@ func (h *Hub) voiceTranscribeAndSend(v *View, c *Conv, transcriber voiceTranscri
 		// 錄音放進輸入區的附件：可以直接送出讓代理自己處理，或移除後再錄一次
 		st := c.attState()
 		st.pending = append(st.pending, att)
+		if v != nil && v.mode == "remote" {
+			st.uploadAttachments["voice:"+att.ID] = att.ID
+		}
 		c.dirtyComp = true
 		h.postVoiceComposer(c)
 		h.toastLevel(v, failure+"。錄音已放進輸入區的附件：可以直接送出讓代理自己處理，或移除後再錄一次", "error")
@@ -143,12 +146,12 @@ func (h *Hub) voiceTranscribeAndSend(v *View, c *Conv, transcriber voiceTranscri
 		return
 	}
 	att.DurationSeconds = tr.Seconds
-	h.finishVoiceMessage(c, att, text, tr.Seconds)
+	h.finishVoiceMessage(c, att, text, tr.Seconds, v != nil && v.mode == "remote")
 }
 
 // finishVoiceMessage：辨識有內容，當成一則訊息送出（同 send：草稿變正式對話、執行中排進佇列）：錄音加進輸入區的附件，
 // 和原本輸入區的附件一起帶出去；畫面上是「語音訊息（0:12）」，給代理的是逐字稿與說明（錄音路徑由附件說明帶）。呼叫時持有 h.mu
-func (h *Hub) finishVoiceMessage(c *Conv, att *attachment, text string, seconds float64) {
+func (h *Hub) finishVoiceMessage(c *Conv, att *attachment, text string, seconds float64, remote ...bool) {
 	display := voiceDisplayText(seconds)
 	agentText := voiceAgentText(text, seconds)
 	st := c.attState()
@@ -160,7 +163,12 @@ func (h *Hub) finishVoiceMessage(c *Conv, att *attachment, text string, seconds 
 		h.settings.LastAccount = c.Meta.AccountID
 		h.saveSettings()
 	}
-	atts := c.takePendingAttachments()
+	var view *View
+	if len(remote) > 0 && remote[0] {
+		st.uploadAttachments["voice:"+att.ID] = att.ID
+		view = remoteDiscardView()
+	}
+	atts := c.takeAttachmentsFor(view)
 	if c.running {
 		// 執行中：排進佇列（佇列顯示「語音訊息（0:12）（附 N 個檔案）」，錄音附件跟著這則走）
 		c.queue = append(c.queue, QueuedMessage{ID: newID("q"), Text: agentText, atts: atts, display: display})
