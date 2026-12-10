@@ -57,7 +57,7 @@ func (g *gateway) readScheduleRows() []syncproto.DeviceSchedules {
 			out = append(out, d)
 		}
 	}
-	return syncproto.OtherSchedules(out, "")
+	return out
 }
 func forwardSchedule(g *gateway, bc *browserConn, cid string, cmd map[string]any) cmdResult {
 	if !syncproto.IsULID(cid) {
