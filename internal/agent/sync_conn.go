@@ -233,6 +233,7 @@ func (s *syncer) connectOnce(ctx context.Context) error {
 			s.conn = nil
 		}
 		s.mu.Unlock()
+		s.pushStatus()
 	}()
 	err = s.publishLoop(runCtx, conn)
 	if pe := conn.peer.Err(); pe != nil && strings.Contains(pe.Error(), syncproto.CloseRevoked) {
