@@ -567,9 +567,11 @@ export function saveDrafts() {
     // 核准與問卷的輸入沒有快照；本機新草稿在背景重啟後也沒有可還原的正式分頁。
     if (ws.cardInputs().length) return false;
     for (const cv of ws.allConvs()) {
-      if (!cv.header?.isDraft) continue;
       const cp = cv.composer;
-      if (cp && (cp.ta.value.trim() || cp.state.attachments.length || cp.uploads.length || cp.clipboardPending > 0 || cp.state.busy)) return false;
+      // 尚在讀取的截圖或製作中的附件沒有可還原的完整內容。
+      if (cp && (cp.clipboardPending > 0 || cp.state.busy)) return false;
+      if (!cv.header?.isDraft) continue;
+      if (cp && (cp.ta.value.trim() || cp.state.attachments.length || cp.uploads.length)) return false;
     }
   }
   const drafts = ws.draftTexts().map((d) => {
