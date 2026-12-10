@@ -7,6 +7,7 @@
   var queue = [];
   var ws = null;
   var everOpen = false;
+  var disconnectNotice = false;
   var uploadToken = null;
   var pendingUploads = Object.create(null);
 
@@ -68,7 +69,15 @@
         return false;
       }
       if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
-      else queue.push(msg);
+      else if (!everOpen) queue.push(msg);
+      else {
+        // 重連後會重載頁面，這時排入佇列的指令不會再送出；回 false 讓輸入框保留文字。
+        if (!disconnectNotice) {
+          disconnectNotice = true;
+          deliver({ type: 'toast', level: 'error', text: '連線已中斷，請等重新連線後再試；這次操作沒有送出' });
+        }
+        return false;
+      }
     },
     // File 沒有磁碟路徑時直接傳內容；伺服器只接受目前這個檢視的附件上傳。
     postMessageWithAdditionalObjects: function (msg, files) {

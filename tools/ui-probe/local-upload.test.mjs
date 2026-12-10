@@ -92,3 +92,24 @@ test('HTTP 尚未開始接收時就擋住同對話送出，並讓輸入框保留
   assert.equal(socket.sent.length, 2);
   assert.equal(socket.sent[1].conversationId, 'one');
 });
+
+test('連線中斷後送出必須回報失敗，不能把文字清空後丟在重載會消失的佇列', () => {
+  const { api, socket, webview } = localBridge(async () => assert.fail('不應上傳'));
+  const messages = [];
+  webview.addEventListener('message', (e) => messages.push(e.data));
+  socket.readyState = 1; socket.onopen();
+  socket.readyState = 3; socket.onclose();
+  assert.equal(api.post({ cmd: 'send', conversationId: 'one', text: '必須保留的文字' }), null);
+  assert.equal(api.post({ cmd: 'pasteImage', conversationId: 'one', dataUrl: 'data:image/png;base64,eA==' }), null);
+  assert.equal(socket.sent.length, 0);
+  assert.match(messages[0].text, /連線已中斷/);
+  assert.equal(messages.length, 1, '同一次斷線只提示一次');
+});
+
+test('初次連線前的 ready 仍會在建立連線後送出', () => {
+  const { api, socket } = localBridge(async () => assert.fail('不應上傳'));
+  api.post({ cmd: 'ready', mode: 'main' });
+  assert.equal(socket.sent.length, 0);
+  socket.readyState = 1; socket.onopen();
+  assert.deepEqual(socket.sent, [{ cmd: 'ready', mode: 'main' }]);
+});
