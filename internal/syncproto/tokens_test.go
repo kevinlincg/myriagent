@@ -151,3 +151,15 @@ func TestScheduleSnapshotLimitsAndOthers(t *testing.T) {
 		t.Fatal("64台被拒")
 	}
 }
+
+func TestScheduleRedactsBeforeTruncation(t *testing.T) {
+	for _, key := range []string{"sk-ant-abcdefghijklmnopqrstuvwx", "ghp_abcdefghijklmnopqrstuvwxyz123456"} {
+		text := strings.Repeat("字", 290) + key
+		snapshot := ScheduleSnapshot(map[string]any{"entries": []any{}, "timed": []any{map[string]any{"text": text}}})
+		entry := snapshot["timed"].([]any)[0].(map[string]any)
+		got := entry["text"].(string)
+		if strings.Contains(got, "sk-ant-") || strings.Contains(got, "ghp_") || !strings.Contains(got, SecretMask) || entry["textPartial"] != true {
+			t.Fatalf("300字界線洩漏金鑰前綴：%q", got)
+		}
+	}
+}
