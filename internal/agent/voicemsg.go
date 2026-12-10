@@ -16,8 +16,8 @@ import (
 // 錄音以一般附件匯入（attImportBytes），辨識失敗時放進輸入區的附件（可以直接送出讓代理自己處理，或移除後再錄一次）；
 // 辨識成功時連同輸入區原本的附件一起送出（送出被拒、輸入區顯示「正在辨識語音…」：辨識中不能送出）；沒聽到說話的內容：刪掉錄音、提示再錄一次。
 //
-// 還沒做（相依其他部分）：
-//   - 〔遠端〕的 voiceMessage {uploads}（瀏覽器版、其他電腦的桌面）要等 hub 同步的遠端指令與 addUploaded 的上傳下載（sync_remote.go）接上。
+// 〔遠端〕的 voiceMessage {uploads}（瀏覽器版）由同步的遠端執行者處理（sync_uploads.go：照 addUploaded 下載錄音，再走這裡的辨識與送出）；
+// 本機網頁帶 uploads 的（其他電腦的桌面替另一台錄音）還沒做。
 
 // 各中樞的辨識器（第一次用到時建立；測試以 setVoiceTranscriber 換成假的）
 var hubVoiceTranscribers sync.Map // *Hub → voiceTranscriber
