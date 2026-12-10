@@ -158,6 +158,12 @@ func fakeCodex() {
 			}
 			curThread = th
 			reply(map[string]any{"thread": map[string]any{"id": th}, "model": "gpt-a"})
+		case "turn/steer":
+			if !running || str(params, "expectedTurnId") != curTurn || str(params, "threadId") != curThread {
+				replyErr("目標輪次已結束")
+			} else {
+				reply(map[string]any{"turnId": curTurn})
+			}
 		case "turn/interrupt":
 			reply(map[string]any{})
 			if running {

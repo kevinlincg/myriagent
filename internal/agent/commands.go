@@ -76,7 +76,7 @@ func (h *Hub) handle(v *View, msg map[string]any) {
 		}
 	case "send":
 		if c != nil {
-			h.send(v, c, str(msg, "text"))
+			h.sendWithMode(v, c, str(msg, "text"), str(msg, "sendMode"))
 		}
 	case "stop":
 		if c != nil && c.running {
@@ -273,7 +273,19 @@ func (h *Hub) newConversation(v *View, accountID string, paneID any) {
 }
 
 func (h *Hub) send(v *View, c *Conv, text string) {
+	h.sendWithMode(v, c, text, "")
+}
+
+func (h *Hub) sendWithMode(v *View, c *Conv, text, mode string) {
 	text = strings.TrimRight(text, " \t\r\n")
+	if mode != "" && mode != "queue" && mode != "steer" {
+		h.rejectSend(v, c, text, "不明的送出方式，請重新選擇")
+		return
+	}
+	if mode == "steer" {
+		h.sendExplicitSteer(v, c, text)
+		return
+	}
 	if strings.TrimSpace(text) == "" && !c.hasAttachmentsFor(v) {
 		// 空送：佇列暫停時從第一則接著送
 		if !c.running && len(c.queue) > 0 {
@@ -303,7 +315,7 @@ func (h *Hub) send(v *View, c *Conv, text string) {
 	}
 	atts := c.takeAttachmentsFor(v) // 遠端送出保留本機待送附件
 	if c.running {
-		if len(atts) == 0 && h.trySteer(c, text) { // 執行中直接插進這一輪（steer.go）；帶附件的不插
+		if mode != "queue" && len(atts) == 0 && h.trySteer(c, text) { // 執行中直接插進這一輪（steer.go）；帶附件的不插
 			return
 		}
 		c.queue = append(c.queue, QueuedMessage{ID: newID("q"), Text: text, atts: atts})

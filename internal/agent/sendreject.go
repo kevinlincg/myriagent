@@ -14,7 +14,8 @@ func queueWire(queue []QueuedMessage) []QueuedMessage {
 		if len(q.atts) > 0 {
 			text = strings.TrimSpace(fmt.Sprintf("%s（附 %d 個檔案）", text, len(q.atts)))
 		}
-		out = append(out, QueuedMessage{ID: q.ID, Text: text})
+		raw := q.Text
+		out = append(out, QueuedMessage{ID: q.ID, Text: text, EditText: &raw, AttachmentCount: len(q.atts)})
 	}
 	return out
 }
