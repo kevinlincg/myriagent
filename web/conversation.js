@@ -29,7 +29,7 @@ import { scrollEdge, EDGE_FX_GAP_MS, turnBurst, entranceAllowed, turnEndTone, ca
 import { calmMotion } from './theme.js';
 import { setDecodedText } from './textfx.js';
 import { tokenCounter } from './tokenfx.js';
-import { runningAccountMenu, runningSwitchConfirm, runningSwitchCommand, pendingSwitchView, accountChipHint, backgroundSwitchConfirm, backgroundSwitchCommand, switchStopsBackground, ownBackground, SWITCH_NOW, SWITCH_NEEDS_WHEN } from './accountrules.js';
+import { runningAccountMenu, runningSwitchConfirm, runningSwitchCommand, pendingSwitchView, accountChipHint, backgroundSwitchConfirm, backgroundSwitchCommand, crossProviderSwitchMessage, switchStopsBackground, ownBackground, SWITCH_NOW, SWITCH_NEEDS_WHEN } from './accountrules.js';
 import { SENDING_TIMEOUT_MS, ACCEPTED_LINGER_MS, matchSent, queuedSent, rejectedSent, sendKey, failureOf, failureUpdates } from './sendrules.js';
 import { pauseFramedVideos } from './framedvideo.js';
 import { ScrollAnchor } from './scrollanchor.js';
@@ -2110,9 +2110,9 @@ export class ConvView {
     setHidden(next, !pending);
     next.classList.toggle('stopping', !!pending && !pending.turnEnd);
     setTextIfChanged(next.lastChild, pending ? pending.label : '');
-    const hint = !remote.remote ? accountChipHint(hd.provider, !!hd.running, false, pending)
+    const hint = !remote.remote ? accountChipHint(hd.provider, !!hd.running, false, pending, hd.fullContextHandoff === true)
       : !remote.enabled ? remote.reason
-        : accountChipHint(hd.provider, ownerRunning(hd, origin), false, pending) + '\n只能換成' + remote.scope;
+        : accountChipHint(hd.provider, ownerRunning(hd, origin), false, pending, hd.fullContextHandoff === true) + '\n只能換成' + remote.scope;
     if (acc) {
       setTextIfChanged(label, acc.label);
       setAcc(this.root, acc.color, hd.provider);
@@ -2776,7 +2776,7 @@ export class ConvView {
     });
     // 執行中：列四種代理的帳戶（立即換或等這一輪結束後換；另一種代理以前文節錄開新對話，accountrules.runningAccountMenu）
     if (ownerRunning(hd, this.liveInfo().origin)) {
-      const m = runningAccountMenu(hd.provider, pool, pendingSwitchView(hd), providerKeys(), current);
+      const m = runningAccountMenu(hd.provider, pool, pendingSwitchView(hd), providerKeys(), current, hd.fullContextHandoff === true);
       if (!m.allowed) { toast(m.reason); return; }
       const disabledSet = new Set(m.disabledIds || []);
       const running = [];
@@ -2807,7 +2807,7 @@ export class ConvView {
     if (same.length) { items.push({ type: 'header', label: hd.provider }); same.forEach((a) => items.push(idleRow(a))); }
     for (const other of others) {
       if (items.length) items.push({ type: 'sep' });
-      items.push({ type: 'header', label: hd.isDraft ? other[0].provider : other[0].provider + '（會以前文節錄開新對話）' });
+      items.push({ type: 'header', label: hd.isDraft ? other[0].provider : other[0].provider + (hd.fullContextHandoff === true ? '（以完整交接紀錄接手）' : '（會以前文節錄開新對話）') });
       other.forEach((a) => items.push(idleRow(a)));
     }
     if (remote.remote && remote.empty) {
@@ -2835,7 +2835,7 @@ export class ConvView {
     }
     if (ownerRunning(hd, origin) && !hd.isDraft) {
       // 執行中：選時機——現在停下這一輪（結束時換過去、從中斷處接著做），或等這一輪結束再換
-      const when = await choiceDialog(runningSwitchConfirm(a.label, hd.provider, a.provider));
+      const when = await choiceDialog(runningSwitchConfirm(a.label, hd.provider, a.provider, hd.fullContextHandoff === true));
       if (!when) return;
       // 等這一輪結束的換過去之後才會有新的 conversation（可能很久以後），不算在等回覆
       if (when === 'now' && !replica) this.ws.notePendingSwitch(this.id);
@@ -2845,7 +2845,7 @@ export class ConvView {
       // 這一輪結束了、背景工作還在跑，宿主又留不住原本的程序（標頭的 switchStopsBackground，只有桌面這台的對話有；平常留得住：
       // 背景工作留在原本的程序跑完、結果交給新帳戶，直接換、不必問）：換帳戶會關掉程序、背景工作跟著停——
       // 選現在換（新帳戶收到被停掉的背景工作再接著做）或等背景工作結束再換（預設；跨代理的說明也在這裡）
-      const when = await choiceDialog(backgroundSwitchConfirm(a.label, hd.provider, a.provider, ownBackground(hd.background)));
+      const when = await choiceDialog(backgroundSwitchConfirm(a.label, hd.provider, a.provider, ownBackground(hd.background), hd.fullContextHandoff === true));
       if (!when) return;
       // 等背景工作結束的換過去之後才會有新的 conversation（可能很久以後），不算在等回覆
       if (when === SWITCH_NOW) this.ws.notePendingSwitch(this.id);
@@ -2854,7 +2854,7 @@ export class ConvView {
     } else if (a.provider !== hd.provider && !hd.isDraft) {
       const r = await confirmDialog({
         title: '改用「' + a.label + '」繼續？',
-        message: hd.provider + ' 和 ' + a.provider + ' 的對話不能直接接續。會把目前對話的前文節錄交給新帳戶，以新的對話繼續。',
+        message: crossProviderSwitchMessage(hd.provider, a.provider, hd.fullContextHandoff === true),
         confirmLabel: '改用 ' + a.provider + ' 繼續',
       });
       if (!r.ok) return;
@@ -2871,7 +2871,7 @@ export class ConvView {
   async askBackgroundSwitch(a) {
     const hd = this.header;
     if (!hd) return;
-    const when = await choiceDialog(backgroundSwitchConfirm(a.label, hd.provider, a.provider, null));
+    const when = await choiceDialog(backgroundSwitchConfirm(a.label, hd.provider, a.provider, null, hd.fullContextHandoff === true));
     // 問的期間那個對話已經換了帳戶（別處換的）：不再送
     if (!when || !this.header || this.header.accountId !== hd.accountId) return;
     if (when === SWITCH_NOW && this.liveInfo().origin !== 'replica') this.ws.notePendingSwitch(this.id);

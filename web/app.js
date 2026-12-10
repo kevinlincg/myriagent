@@ -797,6 +797,7 @@ function onInit(m) {
   if (m.popoutConversationId) state.popoutId = m.popoutConversationId;
   state.windowRole = m.windowRole === 'primary' || m.windowRole === 'extra' ? m.windowRole : null;
   state.app = m.app || {};
+  state.fullContextHandoff = m.fullContextHandoff === true;
   state.edition = typeof m.edition === 'string' ? m.edition : null; // 單機版（store.js 的 isStandalone）：後面套用的各區塊都可能看它，最先設
   state.settings = Object.assign({}, state.settings, m.settings || {});
   applySettings(state.settings);

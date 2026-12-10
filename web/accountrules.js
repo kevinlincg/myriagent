@@ -84,7 +84,7 @@ export function switchableWhileRunning(provider) {
  * 其他種類不開選單，回提示。accounts 是 state.accounts（不改它）。
  * 回 { allowed, reason, sections: [{ provider, header, accounts }], empty, cancel, pendingId, pendingHint }
  */
-export function runningAccountMenu(provider, accounts, pending, providers, currentAccountId) {
+export function runningAccountMenu(provider, accounts, pending, providers, currentAccountId, fullContext = false) {
   if (!switchableWhileRunning(provider)) {
     return { allowed: false, reason: '這一輪執行中不能更換 ' + productName(provider) + ' 帳戶，請先停止或等它完成', sections: [], empty: null, cancel: null, pendingId: null, pendingHint: null, disabledIds: [] };
   }
@@ -99,7 +99,9 @@ export function runningAccountMenu(provider, accounts, pending, providers, curre
   const order = [provider, ...known.filter((x) => x !== provider)];
   const sections = order.map((x) => ({
     provider: x,
-    header: x === provider ? x + '（立即換或等目前步驟完成後換）' : x + '（會以前文節錄開新對話）',
+    header: x === provider
+      ? x + (fullContext ? '（立即換或等這一輪完成後換）' : '（立即換或等目前步驟完成後換）')
+      : x + (fullContext ? '（以完整交接紀錄接手）' : '（會以前文節錄開新對話）'),
     accounts: usable.filter((a) => a.provider === x),
   })).filter((s) => s.accounts.length);
   const p = isObj(pending) && str(pending.accountId) ? pending : null;
@@ -130,9 +132,20 @@ export function carriedHistory(fromProvider, toProvider) {
  * 等目前步驟完成是預設。fromProvider、toProvider 不同（換到另一種代理）時另說明會以前文節錄開新的對話。
  * label 是不可信的字串，畫面以 textContent 顯示
  */
-export function runningSwitchConfirm(label, fromProvider, toProvider) {
+export function runningSwitchConfirm(label, fromProvider, toProvider, fullContext = false) {
   const name = '「' + String(label || '') + '」';
   const cross = typeof fromProvider === 'string' && typeof toProvider === 'string' && fromProvider !== toProvider;
+  if (fullContext) {
+    return {
+      title: '改用' + name + '繼續？',
+      message: '這一輪還在執行。可以等這一輪完成後換，或現在停下，由' + name + '接手。',
+      detail: handoffContextDescription(!cross) + ' 等這一輪完成：等代理結束這一輪後再交接，不是只等目前的工具步驟。現在停下：正在執行的指令會被中斷，背景程序不會移轉到新帳戶。',
+      choices: [
+        { value: 'now', label: '現在停下並改用' },
+        { value: SWITCH_AT_TURN_END, label: '這一輪完成後換', primary: true },
+      ],
+    };
+  }
   return {
     title: '改用' + name + '繼續？',
     message: cross
@@ -145,6 +158,20 @@ export function runningSwitchConfirm(label, fromProvider, toProvider) {
       { value: SWITCH_AT_TURN_END, label: '目前步驟完成後換', primary: true },
     ],
   };
+}
+
+/** 完整交接是可讀取的已保存紀錄；原生續接只是一個嘗試，不能在代理回覆前宣稱成功。 */
+export function handoffContextDescription(sameProvider = false) {
+  const lead = sameProvider
+    ? '同種代理會先嘗試續接原 session；無法續接時，會用新的 session 讀取完整交接紀錄。'
+    : '不同代理會以新的 session 接手，並讀取完整交接紀錄。';
+  return lead + '紀錄包含已保存的對話、工具結果、待辦與附件參照，供代理按需要讀取，不代表全部內容已同時載入。';
+}
+
+/** 閒置時跨代理換帳戶的確認文字；舊宿主保留原本的節錄說明。 */
+export function crossProviderSwitchMessage(fromProvider, toProvider, fullContext = false) {
+  if (fullContext) return productName(fromProvider) + ' 改由 ' + productName(toProvider) + ' 接手。' + handoffContextDescription(false);
+  return fromProvider + ' 和 ' + toProvider + ' 的對話不能直接接續。會把目前對話的前文節錄交給新帳戶，以新的對話繼續。';
 }
 
 /** 執行中換帳戶的 setAccount：when 只在等目前步驟完成時帶（沿用 turnEnd，舊桌面仍會等整輪結束） */
@@ -170,7 +197,7 @@ export const SWITCH_NEEDS_WHEN = '還有背景工作在跑，換帳戶會停掉�
  * choices 的 value 是 'now'（現在換，背景工作停掉，新帳戶收到被停掉的背景工作再接著做）或 'turnEnd'（等背景工作都結束、代理處理完結果才換，預設）。
  * background 是標頭的 background（只有桌面這台的對話有）：列出前兩個背景工作。label、背景工作的說明都是不可信的字串，畫面以 textContent 顯示
  */
-export function backgroundSwitchConfirm(label, fromProvider, toProvider, background) {
+export function backgroundSwitchConfirm(label, fromProvider, toProvider, background, fullContext = false) {
   const name = '「' + String(label || '') + '」';
   const cross = typeof fromProvider === 'string' && typeof toProvider === 'string' && fromProvider !== toProvider;
   const bg = isObj(background) ? background : {};
@@ -182,8 +209,10 @@ export function backgroundSwitchConfirm(label, fromProvider, toProvider, backgro
   return {
     title: '改用' + name + '繼續？',
     message: (known ? '還有 ' + n + ' 個背景工作在跑' + listed : '那台電腦還有背景工作在跑') + '。換帳戶會關掉目前的程序，背景工作會跟著停止。'
-      + (cross ? productName(fromProvider) + ' 和 ' + productName(toProvider) + ' 的對話不能直接接續，' + name + '會帶著先前對話的節錄開新的對話。' : ''),
-    detail: '等背景工作結束：背景工作做完、代理處理完結果後才換。現在換：背景工作會被停止，' + name + '會收到' + carriedHistory(fromProvider, toProvider) + '與被停掉的背景工作，確認做到哪裡再接著做。',
+      + (fullContext ? '' : cross ? productName(fromProvider) + ' 和 ' + productName(toProvider) + ' 的對話不能直接接續，' + name + '會帶著先前對話的節錄開新的對話。' : ''),
+    detail: fullContext
+      ? '等背景工作結束：待背景工作結束後再交接。現在換：背景工作會被停止，不會移轉到新帳戶。' + handoffContextDescription(!cross)
+      : '等背景工作結束：背景工作做完、代理處理完結果後才換。現在換：背景工作會被停止，' + name + '會收到先前對話的節錄與被停掉的背景工作，確認做到哪裡再接著做。',
     choices: [
       { value: SWITCH_NOW, label: '現在換（停掉背景工作）' },
       { value: SWITCH_AT_TURN_END, label: '背景工作結束後再換', primary: true },
@@ -220,7 +249,7 @@ export function backgroundSwitchCommand(conversationId, accountId, when) {
  * 只有本機的對話有，瀏覽器版與其他電腦的對話沒有）給帳戶晶片與帳戶選單用：
  * 沒有、形狀不對、就是目前的帳戶，或不在執行中又不是等背景工作的回 null；回 { accountId, label, turnEnd, background, hint }（label 是不可信的字串）
  */
-export function pendingSwitchView(header) {
+export function pendingSwitchView(header, fullContext = false) {
   if (!isObj(header) || !isObj(header.pendingAccount)) return null;
   const p = header.pendingAccount;
   const background = p.background === true;
@@ -229,17 +258,18 @@ export function pendingSwitchView(header) {
   if (!id || id === header.accountId) return null;
   const label = str(p.label) || id;
   const turnEnd = background || p.when === SWITCH_AT_TURN_END;
-  const hint = background ? '背景工作結束後改用「' + label + '」' : turnEnd ? '目前步驟完成後改用「' + label + '」' : '停下這一輪後改用「' + label + '」';
+  const full = fullContext || header.fullContextHandoff === true;
+  const hint = background ? '背景工作結束後改用「' + label + '」' : turnEnd ? (full ? '這一輪完成後改用「' : '目前步驟完成後改用「') + label + '」' : '停下這一輪後改用「' + label + '」';
   return { accountId: id, label, turnEnd, background, hint };
 }
 
 /** 帳戶晶片的說明最後一行：副本、執行中（已選了要換的、能不能換）、等背景工作結束才換、平常。pending 是 pendingSwitchView 的結果 */
-export function accountChipHint(provider, running, replica, pending) {
+export function accountChipHint(provider, running, replica, pending, fullContext = false) {
   if (replica) return '其他電腦的對話不能更換帳戶';
   if (!running) return isObj(pending) && pending.background && str(pending.hint) ? pending.hint + '（點一下可以取消或現在就換）' : '點一下更換帳戶';
   if (isObj(pending) && str(pending.hint)) return pending.hint + (pending.turnEnd ? '（點一下可以取消）' : '');
   return switchableWhileRunning(provider)
-    ? '執行中也可以換帳戶（立即或等目前步驟完成後換）'
+    ? (fullContext ? '執行中也可以換帳戶（立即或等這一輪完成後換）' : '執行中也可以換帳戶（立即或等目前步驟完成後換）')
     : '執行中不能更換帳戶';
 }
 
