@@ -120,3 +120,34 @@ func TestScheduleCommandCatalog(t *testing.T) {
 		}
 	}
 }
+
+func TestScheduleSnapshotLimitsAndOthers(t *testing.T) {
+	valid := map[string]any{"entries": []any{}, "timed": []any{}}
+	if CheckScheduleSnapshot(valid) != nil {
+		t.Fatal("空摘要應接受")
+	}
+	for _, bad := range []map[string]any{nil, {"entries": []any{nil}, "timed": []any{}}, {"entries": []any{}, "timed": make([]any, 201)}, {"entries": []any{}, "timed": []any{}, "error": strings.Repeat("x", MaxScheduleSnapshotChars)}} {
+		if CheckScheduleSnapshot(bad) == nil {
+			t.Fatal("不合格摘要未拒絕")
+		}
+	}
+	all := make([]DeviceSchedules, 66)
+	for i := range all {
+		all[i] = DeviceSchedules{DeviceID: fmt.Sprintf("d_%026d", i), Snapshot: valid}
+	}
+	others := OtherSchedules(all, all[0].DeviceID)
+	if len(others) != 64 {
+		t.Fatalf("其他台最多64：%d", len(others))
+	}
+	for _, d := range others {
+		if d.DeviceID == all[0].DeviceID {
+			t.Fatal("排程摘要包含自己")
+		}
+	}
+	if CheckSchedulesUpdate(SchedulesUpdate{Devices: all}) == nil {
+		t.Fatal("超過64台未拒絕")
+	}
+	if CheckSchedulesUpdate(SchedulesUpdate{Devices: others}) != nil {
+		t.Fatal("64台被拒")
+	}
+}
