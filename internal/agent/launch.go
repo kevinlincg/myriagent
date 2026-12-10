@@ -62,7 +62,7 @@ type launchRun struct {
 func init() {
 	registerStartHook(func(h *Hub) {
 		h.mu.Lock()
-		h.attachLaunch(fsLaunchScanner{}, unixLaunchStarter{}, filepath.Join(h.root, "launch"))
+		h.attachLaunch(fsLaunchScanner{}, defaultLaunchStarter(), filepath.Join(h.root, "launch"))
 		h.mu.Unlock()
 		launchMaintenance(h)
 	})

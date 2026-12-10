@@ -142,6 +142,8 @@ func launchEnv() []string {
 	return append(env, "DOTNET_NOLOGO=1")
 }
 
+func defaultLaunchStarter() launchStarter { return unixLaunchStarter{} }
+
 type unixLaunchStarter struct{}
 
 func (unixLaunchStarter) Build(cmd launchCommand, onLine func(string)) (launchProcess, error) {
