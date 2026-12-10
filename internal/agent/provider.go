@@ -65,6 +65,7 @@ func (h *Hub) startTurnShown(c *Conv, text, shown string, atts []*attachment) {
 		return
 	}
 	user := c.addItem("User")
+	c.handoffDelivered = false
 	c.turnStartIndex, c.turnBounded = len(c.Items)-1, true
 	user.Text = shown
 	user.HTML = renderUserText(shown)
@@ -92,7 +93,10 @@ func (h *Hub) startTurnShown(c *Conv, text, shown string, atts []*attachment) {
 		sendText = strings.TrimLeft(text+attBuildNote(atts, true), "\n")
 		images = attModelImages(atts)
 	}
-	sendText, contextErr := h.withConversationHandoff(c, h.withForkRecap(c, sendText))
+	if !contextHandoffControlCommand(c, sendText) {
+		sendText = h.withForkRecap(c, sendText)
+	}
+	sendText, contextErr := h.withConversationHandoff(c, sendText)
 	if contextErr != nil {
 		c.running, c.status = false, ""
 		c.errorItem(contextErr.Error())
