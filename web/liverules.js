@@ -716,8 +716,9 @@ export function reloadPlan({ hasUnsentInput, dialogOpen, busy, editing, hidden, 
 }
 
 /** 存下的草稿的一筆：對話 id 或伺服器草稿 id、有字的才算；accountId、deviceId 不是非空字串一律 null。不合格回 null */
-function reloadDraftOf(d) {
-  if (!isObj(d) || !(isConversationId(d.conversationId) || isDraftId(d.conversationId))) return null;
+// allowLocal 只由本機 File 上傳橋接開啟：Go 的對話 id 是 c 加 16 個十六進位。
+function reloadDraftOf(d, allowLocal = false) {
+  if (!isObj(d) || !(isConversationId(d.conversationId) || isDraftId(d.conversationId) || (allowLocal && /^c[0-9a-f]{16}$/.test(d.conversationId)))) return null;
   if (typeof d.text !== 'string' || !d.text.trim()) return null;
   return { conversationId: d.conversationId, text: d.text, accountId: str(d.accountId), deviceId: str(d.deviceId) };
 }
@@ -726,11 +727,11 @@ function reloadDraftOf(d) {
  * 重新載入前要存下的輸入框草稿（workspace.draftTexts 的 [{conversationId, text}]，伺服器草稿另帶 accountId、deviceId）：
  * 合格的才留（reloadDraftOf），同一個對話只留第一筆，最多 MAX_RELOAD_DRAFTS 筆。回 JSON 字串；沒有要存的回 null
  */
-export function reloadDraftsJson(drafts) {
+export function reloadDraftsJson(drafts, allowLocal = false) {
   const out = [];
   const seen = new Set();
   for (const raw of Array.isArray(drafts) ? drafts : []) {
-    const d = reloadDraftOf(raw);
+    const d = reloadDraftOf(raw, allowLocal);
     if (!d || seen.has(d.conversationId)) continue;
     seen.add(d.conversationId);
     out.push(d);
@@ -740,7 +741,7 @@ export function reloadDraftsJson(drafts) {
 }
 
 /** 讀回重新載入前存下的草稿（字串）：對話 id → {text, accountId, deviceId}；不是 JSON 陣列、形狀不對的一律略過 */
-export function parseReloadDrafts(raw) {
+export function parseReloadDrafts(raw, allowLocal = false) {
   const map = new Map();
   if (typeof raw !== 'string' || !raw) return map;
   let list;
@@ -751,7 +752,7 @@ export function parseReloadDrafts(raw) {
   }
   if (!Array.isArray(list)) return map;
   for (const item of list) {
-    const d = reloadDraftOf(item);
+    const d = reloadDraftOf(item, allowLocal);
     if (!d || map.has(d.conversationId)) continue;
     map.set(d.conversationId, { text: d.text, accountId: d.accountId, deviceId: d.deviceId });
     if (map.size >= MAX_RELOAD_DRAFTS) break;

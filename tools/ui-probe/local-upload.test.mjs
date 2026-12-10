@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { reloadDraftsJson, parseReloadDrafts } from '../../web/liverules.js';
 
 const bridge = readFileSync(new URL('../../internal/agent/bridge.js', import.meta.url), 'utf8');
 const transport = readFileSync(new URL('../../web/transport.js', import.meta.url), 'utf8');
 
 function localBridge(fetchImpl) {
-  const sockets = [];
+  const sockets = [], timers = [];
   class Socket {
     constructor(url) { this.url = url; this.sent = []; this.readyState = 0; sockets.push(this); }
     send(value) { this.sent.push(JSON.parse(value)); }
@@ -15,12 +16,12 @@ function localBridge(fetchImpl) {
   const sandbox = {
     window: {}, location: { protocol: 'http:', host: '127.0.0.1:43210', reload() {} },
     WebSocket: Socket, FormData, Blob, File, fetch: fetchImpl, console,
-    setTimeout() {},
+    setTimeout(fn) { timers.push(fn); },
   };
   vm.createContext(sandbox);
   vm.runInContext(bridge, sandbox, { filename: 'bridge.js' });
   vm.runInContext(transport.replace(/^export /gm, '') + '\nthis.transportAPI = { postWithFiles, post };', sandbox, { filename: 'transport.js' });
-  return { sandbox, socket: sockets[0], api: sandbox.transportAPI, webview: sandbox.window.chrome.webview };
+  return { sandbox, sockets, timers, socket: sockets[0], api: sandbox.transportAPI, webview: sandbox.window.chrome.webview };
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -112,4 +113,69 @@ test('初次連線前的 ready 仍會在建立連線後送出', () => {
   assert.equal(socket.sent.length, 0);
   socket.readyState = 1; socket.onopen();
   assert.deepEqual(socket.sent, [{ cmd: 'ready', mode: 'main' }]);
+});
+
+
+function installReloadDrafts(sandbox, drafts, failStorage = false) {
+  const entries = new Map();
+  sandbox.window.sessionStorage = {
+    setItem(key, value) { if (failStorage) throw new Error('儲存額度已滿'); entries.set(key, value); },
+    getItem(key) { return entries.get(key) ?? null; },
+    removeItem(key) { entries.delete(key); },
+  };
+  sandbox.ws = { draftTexts: () => drafts, getConv: () => null };
+  sandbox.reloadDraftsJson = reloadDraftsJson;
+  sandbox.parseReloadDrafts = parseReloadDrafts;
+  const live = readFileSync(new URL('../../web/liveview.js', import.meta.url), 'utf8');
+  const functions = live.slice(live.indexOf('export function saveDrafts()'), live.indexOf('\nfunction showBuildBanner()')).replace(/^export /gm, '');
+  vm.runInContext('const isHub = false; const RELOAD_DRAFTS_KEY = "myriagent.app.reloadDrafts.v1"; let savedDrafts = null;\n' + functions + '\nwindow.myriagentBeforeReload = saveDrafts; this.restoreReloadDraft = takeReloadDraft;', sandbox);
+}
+
+test('離線輸入並嘗試送出後重連，先保存全部輸入框，重載後本機對話可還原一次', () => {
+  const { sandbox, socket, sockets, timers, api } = localBridge(async () => assert.fail('不應上傳'));
+  const drafts = [{ conversationId: 'c1111111111111111', text: '離線才輸入的草稿' }, { conversationId: 'c2222222222222222', text: '另一個分頁也要保留' }];
+  installReloadDrafts(sandbox, drafts);
+  let reloads = 0;
+  sandbox.location.reload = () => { reloads++; };
+  socket.readyState = 1; socket.onopen();
+  socket.readyState = 3; socket.onclose();
+  assert.equal(api.post({ cmd: 'send', conversationId: 'c1111111111111111', text: drafts[0].text }), null);
+  timers.shift()();
+  sockets[1].readyState = 1; sockets[1].onopen();
+  assert.equal(reloads, 1);
+  assert.equal(sandbox.restoreReloadDraft('c1111111111111111').text, drafts[0].text);
+  assert.equal(sandbox.restoreReloadDraft('c2222222222222222').text, drafts[1].text);
+  assert.equal(sandbox.restoreReloadDraft('c1111111111111111'), null);
+  assert.match(readFileSync(new URL('../../web/app.js', import.meta.url), 'utf8'), /window\.myriagentBeforeReload = live\.saveDrafts/);
+});
+
+test('重連時草稿存不進sessionStorage就不重載，也不能在未ready的連線上假稱送出成功', () => {
+  const { sandbox, socket, sockets, timers, api, webview } = localBridge(async () => assert.fail('不應上傳'));
+  installReloadDrafts(sandbox, [{ conversationId: 'c1111111111111111', text: '仍留在原本輸入框' }], true);
+  const messages = [];
+  webview.addEventListener('message', (e) => messages.push(e.data));
+  let reloads = 0;
+  sandbox.location.reload = () => { reloads++; };
+  socket.readyState = 1; socket.onopen(); socket.readyState = 3; socket.onclose();
+  timers.shift()(); sockets[1].readyState = 1; sockets[1].onopen();
+  assert.equal(reloads, 0);
+  assert.match(messages[0].text, /無法保存草稿/);
+  assert.equal(api.post({ cmd: 'send', conversationId: 'c1111111111111111', text: '保留文字' }), null);
+  assert.equal(sockets[1].sent.length, 0);
+});
+
+
+test('本機草稿 id 只在本機能力開啟時接受，hub 的格式檢查不放寬', () => {
+  const drafts = [{ conversationId: 'c1111111111111111', text: '草稿' }];
+  assert.equal(reloadDraftsJson(drafts), null);
+  const json = reloadDraftsJson(drafts, true);
+  assert.equal(parseReloadDrafts(json).size, 0);
+  assert.equal(parseReloadDrafts(json, true).get(drafts[0].conversationId).text, drafts[0].text);
+});
+
+test('重連時超出草稿快照上限也不能悄悄截掉後面的輸入框', () => {
+  const { sandbox } = localBridge(async () => assert.fail('不應上傳'));
+  const drafts = Array.from({ length: 101 }, (_, i) => ({ conversationId: 'c' + i.toString(16).padStart(16, '0'), text: '每份都要保留' }));
+  installReloadDrafts(sandbox, drafts);
+  assert.equal(sandbox.window.myriagentBeforeReload(), false);
 });

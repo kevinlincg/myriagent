@@ -79,6 +79,9 @@ import { isMediaTarget } from './mediamenu.js';
 import { onComposerDrafts } from './draftsync.js';
 import { quickChatButton, refreshQuickChat, onQuickChatHistory, focusQuickChat, quickChatReconnected } from './quickchat.js';
 
+// 本機 WebSocket 重連會重載頁面，沿用伺服器換版的草稿保存與還原。
+if (window.chrome?.webview?.localFileUploads === true) window.myriagentBeforeReload = live.saveDrafts;
+
 // 錯誤回報最先裝上（之後的初始化出錯也收得到）
 installErrorReporting();
 

@@ -561,13 +561,16 @@ function markReload(now) {
  * 重新載入前把每個分頁輸入框沒送出的字存進 sessionStorage（伺服器草稿另記帳戶與電腦：新版的伺服器沒有這個草稿，
  * 載入後要以同帳戶、同電腦重開）。存好（或沒有要存的）回 true；存不下回 false（不自動重新載入，免得字不見）
  */
-function saveDrafts() {
+export function saveDrafts() {
   const drafts = ws.draftTexts().map((d) => {
     const cv = ws.getConv(d.conversationId);
     const hd = cv && cv.header;
     return hd && hd.isDraft ? Object.assign({ accountId: hd.accountId, deviceId: hd.deviceId }, d) : d;
   });
-  const json = reloadDraftsJson(drafts);
+  const local = window.chrome?.webview?.localFileUploads === true;
+  const json = reloadDraftsJson(drafts, local);
+  // 本機重連不能略過超出上限或不合規則的草稿；有任何一份沒存到就留在原頁。
+  if (local && parseReloadDrafts(json, true).size !== drafts.length) return false;
   try {
     if (json) window.sessionStorage.setItem(RELOAD_DRAFTS_KEY, json);
     else window.sessionStorage.removeItem(RELOAD_DRAFTS_KEY);
@@ -587,7 +590,7 @@ function readSavedDrafts() {
   try {
     const raw = window.sessionStorage.getItem(RELOAD_DRAFTS_KEY);
     if (raw !== null) window.sessionStorage.removeItem(RELOAD_DRAFTS_KEY);
-    return parseReloadDrafts(raw);
+    return parseReloadDrafts(raw, window.chrome?.webview?.localFileUploads === true);
   } catch {
     return new Map();
   }
@@ -598,7 +601,7 @@ function readSavedDrafts() {
  * accountId、deviceId 只有伺服器草稿有（新版的伺服器沒有這個草稿時照它們重開，workspace 的 recreateDraft）
  */
 export function takeReloadDraft(id) {
-  if (!isHub) return null;
+  if (!isHub && window.chrome?.webview?.localFileUploads !== true) return null;
   if (savedDrafts === null) savedDrafts = readSavedDrafts();
   const d = savedDrafts.get(id);
   if (!d) return null;
