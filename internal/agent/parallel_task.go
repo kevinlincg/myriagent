@@ -27,6 +27,7 @@ type parallelTaskState struct {
 	SyncPolicy       string `json:"syncPolicy"`
 	NotifiedUser     string `json:"notifiedUser,omitempty"`
 	SnapshotSeq      int64  `json:"snapshotSeq"`
+	Prepared         bool   `json:"prepared"`
 }
 
 type ParallelTaskView struct {
@@ -54,8 +55,22 @@ func init() {
 		if c == nil {
 			return false
 		}
-		if _, err := h.readParallelTask(c); err != nil {
-			h.rejectSend(v, c, str(msg, "text"), "支線狀態無法確認，尚未送出："+err.Error())
+		st, err := h.readParallelTask(c)
+		if err != nil {
+			if str(msg, "cmd") == "parallelTask" {
+				h.rejectParallelTask(v, c.Meta.ID, str(msg, "text"), "支線狀態無法確認，尚未送出："+err.Error())
+			} else {
+				h.rejectSend(v, c, str(msg, "text"), "支線狀態無法確認，尚未送出："+err.Error())
+			}
+			return true
+		}
+		if st != nil && !st.Prepared && !contextHandoffActive(c) && strings.TrimSpace(str(msg, "text")) != "/clear" {
+			reason := "支線未能準備完整紀錄，請回原對話重新交給新代理；目前文字仍保留"
+			if str(msg, "cmd") == "parallelTask" {
+				h.rejectParallelTask(v, c.Meta.ID, str(msg, "text"), reason)
+			} else {
+				h.rejectSend(v, c, str(msg, "text"), reason)
+			}
 			return true
 		}
 		return false
@@ -63,7 +78,7 @@ func init() {
 	registerStartHook(recoverParallelTasks)
 	registerCommand("parallelTask", func(h *Hub, v *View, c *Conv, msg map[string]any) {
 		if c == nil {
-			h.sendTo(v, map[string]any{"type": "sendRejected", "conversationId": str(msg, "conversationId"), "text": str(msg, "text"), "reason": "來源對話已不存在，支線尚未建立"})
+			h.rejectParallelTask(v, str(msg, "conversationId"), str(msg, "text"), "來源對話已不存在，支線尚未建立")
 			return
 		}
 		h.startParallelTask(v, c, str(msg, "text"))
@@ -121,6 +136,11 @@ func init() {
 
 func (h *Hub) parallelTaskPath(c *Conv) string {
 	return filepath.Join(h.convDir(c.Meta.ID), "parallel-task.json")
+}
+
+func (h *Hub) rejectParallelTask(v *View, id, text, reason string) {
+	h.sendTo(v, map[string]any{"type": "sendRejected", "conversationId": id, "text": text, "reason": reason, "parallelTask": true})
+	h.toastLevel(v, reason, "error")
 }
 
 func (h *Hub) saveParallelTask(c *Conv, st *parallelTaskState) error {
@@ -198,7 +218,7 @@ func (h *Hub) parallelTaskNotice(parentID, childID, status string) {
 
 func (h *Hub) startParallelTask(v *View, src *Conv, text string) {
 	text = strings.TrimRight(text, " \t\r\n")
-	fail := func(reason string) { h.rejectSend(v, src, text, reason) }
+	fail := func(reason string) { h.rejectParallelTask(v, src.Meta.ID, text, reason) }
 	if strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > syncproto.MaxRemoteText {
 		fail("請輸入支線任務，最多 16000 字")
 		return
@@ -306,6 +326,7 @@ func (h *Hub) prepareParallelTask(c *Conv, st *parallelTaskState, from, to strin
 	}
 	c.notice(h, "parallelTask", "這是獨立支線，使用建立當下的完整已保存紀錄；原對話的執行狀態不受影響。")
 	st.Status = "running"
+	st.Prepared = true
 	if err = h.saveParallelTask(c, st); err != nil {
 		h.failParallelPreparation(c, st, err)
 		return
@@ -319,7 +340,7 @@ func (h *Hub) failParallelPreparation(c *Conv, st *parallelTaskState, err error)
 	it := c.addItem("User")
 	it.Text = st.Task
 	it.HTML = renderUserText(st.Task)
-	c.errorItem("支線無法啟動：" + err.Error())
+	c.errorItem("支線無法啟動，請回原對話重新交給新代理：" + err.Error())
 	h.parallelTaskNotice(st.ParentID, c.Meta.ID, turnFailed)
 	c.changed()
 	c.save(h)

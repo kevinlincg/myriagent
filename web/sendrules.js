@@ -140,7 +140,7 @@ export function queuedText(text, files) {
 export function matchSent(pending, item) {
   if (!item || item.kind !== 'User' || !Array.isArray(pending) || !pending.length) return -1;
   const key = sendKey(htmlText(item.html));
-  return pending.findIndex((p) => p.key === key && (typeof item.seq !== 'number' || typeof p.afterSeq !== 'number' || item.seq > p.afterSeq));
+  return pending.findIndex((p) => p.sendMode !== 'branch' && p.key === key && (typeof item.seq !== 'number' || typeof p.afterSeq !== 'number' || item.seq > p.afterSeq));
 }
 
 /**
@@ -160,6 +160,7 @@ export function queuedSent(pending, queue, steering) {
   const out = [];
   const used = new Set();
   pending.forEach((p, i) => {
+    if (p.sendMode === 'branch') return;
     const full = sendKey(queuedText(p.text, p.files));
     const k = keys.findIndex((q, j) => !used.has(j) && (q === full || q === p.key || (q.length >= 100 && full.startsWith(q))));
     if (k >= 0) { used.add(k); out.push(i); }
@@ -174,7 +175,7 @@ export function queuedSent(pending, queue, steering) {
 export function rejectedSent(pending, text) {
   if (!Array.isArray(pending) || !pending.length) return -1;
   const key = sendKey(text);
-  for (let i = pending.length - 1; i >= 0; i--) if (pending[i].key === key) return i;
+  for (let i = pending.length - 1; i >= 0; i--) if (pending[i].sendMode !== 'branch' && pending[i].key === key) return i;
   return -1;
 }
 
