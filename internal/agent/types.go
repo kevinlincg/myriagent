@@ -166,6 +166,7 @@ type Header struct {
 	AccountDelegate  bool      `json:"accountDelegation"`
 	PendingAccount   any       `json:"pendingAccount"`
 	Restart          any       `json:"restart"`
+	ConversationSync any       `json:"conversationSync,omitempty"`
 	ClaudeTerms      any       `json:"claudeTerms"`
 	LastPrompt       *Prompt   `json:"lastPrompt"`
 	// 對話操作（convops.go）：Claude 的 /goal、主代理與輸出風格、安全機制換過的模型、等額度重置

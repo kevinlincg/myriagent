@@ -202,3 +202,39 @@ func (h *Hub) syncPublished(id string) bool {
 	defer s.pub.mu.Unlock()
 	return s.pub.published[id]
 }
+
+// conversationSyncView 讓已配對的本機正式對話顯示同步政策選單（持有 h.mu）。
+// 四種代理都能同步，選項只在伺服器已刪除時限為 localOnly。
+func (h *Hub) conversationSyncView(c *Conv) any {
+	if c.Meta.IsDraft {
+		return nil
+	}
+	s := syncerOf(h)
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	paired := s.cfg != nil
+	s.mu.Unlock()
+	if !paired {
+		return nil
+	}
+	p := policyOf(h)
+	p.mu.Lock()
+	deleted := p.serverDeletedLocked(c.Meta.ID)
+	p.mu.Unlock()
+	choices := []string{policyFull, policyMetadata, policyLocalOnly}
+	if deleted {
+		choices = []string{policyLocalOnly}
+	}
+	return map[string]any{"policy": p.effective(c.Meta.ID), "choices": choices, "serverDeleted": deleted}
+}
+
+// refreshSyncPolicyHeaders 只更新畫面，不把配對狀態當成對話內容變更發布。
+func (h *Hub) refreshSyncPolicyHeaders() {
+	for _, c := range h.convs {
+		if !c.Meta.IsDraft {
+			c.dirtyHeader = true
+		}
+	}
+}

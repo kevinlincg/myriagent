@@ -265,6 +265,7 @@ func (s *syncer) pushStatus() {
 	st := s.statusView()
 	s.h.mu.Lock()
 	s.h.broadcast(map[string]any{"type": "sync", "sync": st})
+	s.h.refreshSyncPolicyHeaders()
 	s.h.mu.Unlock()
 }
 
@@ -339,6 +340,7 @@ func (s *syncer) unpair() {
 	s.mu.Unlock()
 	s.h.mu.Lock()
 	s.h.broadcast(map[string]any{"type": "sync", "sync": nil})
+	s.h.refreshSyncPolicyHeaders()
 	s.h.mu.Unlock()
 }
 
