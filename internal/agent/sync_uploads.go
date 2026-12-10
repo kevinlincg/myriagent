@@ -46,6 +46,7 @@ type uploadBatches struct {
 	after []func()
 }
 
+var remoteHubUploads sync.Map    // *Hub → map[string]bool；同一上傳在中樞只匯入一次
 var remoteUploadBatches sync.Map // *Conv → *uploadBatches；不同中樞有不同的鎖
 
 // convByServerID：這台的對話裡，伺服器 id 是 sid 的那一個（持有 h.mu）
@@ -112,8 +113,10 @@ func (h *Hub) startRemoteUploads(s *syncer, c *Conv, claims []syncproto.UploadCl
 		return syncproto.CodeUnsupported, "這台電腦目前沒有和伺服器連線（或伺服器不支援媒體），收不到網頁上傳的檔案"
 	}
 	st := c.attState()
+	activeValue, _ := remoteHubUploads.LoadOrStore(h, map[string]bool{})
+	active := activeValue.(map[string]bool)
 	for _, u := range claims {
-		if st.uploadInFlight[u.UploadID] {
+		if active[u.UploadID] {
 			return syncproto.CodeBusy, "這個上傳的檔案正在下載，請稍候"
 		}
 	}
@@ -125,6 +128,7 @@ func (h *Hub) startRemoteUploads(s *syncer, c *Conv, claims []syncproto.UploadCl
 	st.importing += len(claims)
 	for _, u := range claims {
 		st.uploadInFlight[u.UploadID] = true
+		active[u.UploadID] = true
 	}
 	if len(claims) == 1 {
 		st.importingText = "正在下載網頁上傳的「" + claims[0].Name + "」…"
@@ -180,6 +184,9 @@ func (h *Hub) receiveRemoteUploads(s *syncer, c *Conv, claims []syncproto.Upload
 		}
 	}
 	clearFlight := func(id string) {
+		if value, ok := remoteHubUploads.Load(h); ok {
+			delete(value.(map[string]bool), id)
+		}
 		delete(st.uploadInFlight, id)
 		delete(st.uploadRemoved, id)
 	}
@@ -405,4 +412,64 @@ func (r *syncRemote) createWithUploads(cid string, cmd map[string]any, view *Vie
 // remoteDiscardView：遠端指令執行完之後才做的事用的檢視（輸出已經回給伺服器，這裡的訊息丟掉）
 func remoteDiscardView() *View {
 	return &View{id: -1, out: make(chan []byte, 64), mode: "remote", open: map[string]bool{}, visible: map[string]bool{}}
+}
+
+// 遠端送出只取網頁上傳的待送附件，不能送走本機使用者尚未送出的檔案。
+func (c *Conv) hasAttachmentsFor(v *View) bool {
+	if v == nil || v.mode != "remote" {
+		return c.hasPendingAttachments()
+	}
+	if c.att == nil {
+		return false
+	}
+	for _, a := range c.att.pending {
+		for _, id := range c.att.uploadAttachments {
+			if a.ID == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+func (c *Conv) takeAttachmentsFor(v *View) []*attachment {
+	if v == nil || v.mode != "remote" {
+		list := c.takePendingAttachments()
+		if c.att != nil {
+			for key, id := range c.att.uploadAttachments {
+				for _, a := range list {
+					if a.ID == id {
+						delete(c.att.uploadAttachments, key)
+						break
+					}
+				}
+			}
+		}
+		return list
+	}
+	if c.att == nil {
+		return nil
+	}
+	wanted := map[string]bool{}
+	for _, id := range c.att.uploadAttachments {
+		wanted[id] = true
+	}
+	list := []*attachment{}
+	left := []*attachment{}
+	for _, a := range c.att.pending {
+		if wanted[a.ID] {
+			list = append(list, a)
+		} else {
+			left = append(left, a)
+		}
+	}
+	c.att.pending = left
+	for key, id := range c.att.uploadAttachments {
+		if wanted[id] {
+			delete(c.att.uploadAttachments, key)
+		}
+	}
+	if len(list) > 0 {
+		c.dirtyComp = true
+	}
+	return list
 }
