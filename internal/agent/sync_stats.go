@@ -18,12 +18,6 @@ import (
 // 收到的 StatsUpdate 以 CheckStatsUpdate 檢查（不合格整則略過）後整份存起來，由電腦狀態面板（sysstatus.go 的 deviceStats）合併顯示；
 // 連線丟掉時清空、往返時間清掉。狀態是給人看的即時資料：伺服器回 invalid 只記錄、不重連。
 
-// 送出間隔（測試縮短）
-var (
-	statsWatchedEvery = syncproto.StatsWatchedEvery
-	statsIdleEvery    = syncproto.StatsIdleEvery
-)
-
 // statsMaxAge：面板開著時每秒取樣，送出時用不超過這麼舊的那一份
 const statsMaxAge = 1500 * time.Millisecond
 
@@ -39,6 +33,10 @@ type statsState struct {
 	roster   []map[string]any
 
 	kick chan struct{}
+
+	// 每個中樞獨立的送出間隔；零值沿用協定預設，測試在連線前設定。
+	watchedEvery time.Duration
+	idleEvery    time.Duration
 
 	sampleMu sync.Mutex
 	sampler  *sysstat.Sampler
@@ -137,7 +135,14 @@ func (s *syncer) statsLoop(ctx context.Context, conn *syncConn) {
 	st := statsOf(h)
 	st.mu.Lock()
 	st.selfID = conn.deviceID
+	watchedEvery, idleEvery := st.watchedEvery, st.idleEvery
 	st.mu.Unlock()
+	if watchedEvery <= 0 {
+		watchedEvery = syncproto.StatsWatchedEvery
+	}
+	if idleEvery <= 0 {
+		idleEvery = syncproto.StatsIdleEvery
+	}
 	defer func() {
 		st.mu.Lock()
 		st.remote, st.hub, st.rtt = nil, nil, nil
@@ -180,7 +185,7 @@ func (s *syncer) statsLoop(ctx context.Context, conn *syncConn) {
 				log.Printf("同步：這台電腦的狀態不合格，不送：%s（這條連線之後不再記錄）", p)
 			}
 			invalidLogged = true
-			wait = statsIdleEvery
+			wait = idleEvery
 			continue
 		}
 		var res syncproto.StatsPublishResult
@@ -192,7 +197,7 @@ func (s *syncer) statsLoop(ctx context.Context, conn *syncConn) {
 			if code := syncproto.ErrorCode(err); code != "" {
 				// 伺服器拒收：可丟的即時資料，不重連，照沒人在看的間隔再試
 				log.Printf("同步：伺服器拒收這台電腦的即時狀態 StatsPublish（%s）", code)
-				wait = statsIdleEvery
+				wait = idleEvery
 				continue
 			}
 			return // 連線錯誤：主迴圈會重連，連上後重新開始
@@ -203,9 +208,9 @@ func (s *syncer) statsLoop(ctx context.Context, conn *syncConn) {
 		st.mu.Unlock()
 		wait = syncproto.StatsPublishInterval(res.Watched || watching)
 		if wait == syncproto.StatsWatchedEvery {
-			wait = statsWatchedEvery
+			wait = watchedEvery
 		} else {
-			wait = statsIdleEvery
+			wait = idleEvery
 		}
 	}
 }

@@ -35,10 +35,6 @@ func statsViewOf(m map[string]any, id string) map[string]any {
 
 // 兩台 agent 一個 hub：互相只在「看」的時候才收到對方的狀態；名冊送到桌面；斷線後名冊標成離線
 func TestStatsTwoAgentsWatchGating(t *testing.T) {
-	oldW, oldI := statsWatchedEvery, statsIdleEvery
-	statsWatchedEvery, statsIdleEvery = 1100*time.Millisecond, 2*time.Second
-	t.Cleanup(func() { statsWatchedEvery, statsIdleEvery = oldW, oldI })
-
 	l, err := hubserver.StartLocal(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -48,12 +44,14 @@ func TestStatsTwoAgentsWatchGating(t *testing.T) {
 	loginOwner(t, o)
 
 	h1, tv1 := newTestHub(t)
+	statsTestIntervals(h1)
 	h1.mu.Lock()
 	h1.monitor().sample = fakeSample(11)
 	h1.mu.Unlock()
 	s1 := pairAgent(t, l, o, h1, tv1)
 	defer s1.stopConnection()
 	h2, tv2 := newTestHub(t)
+	statsTestIntervals(h2)
 	h2.mu.Lock()
 	h2.monitor().sample = fakeSample(22)
 	h2.mu.Unlock()
@@ -235,4 +233,12 @@ func TestStatsUpdateRejectsBadMessages(t *testing.T) {
 	if len(rosterDevices(h)) != 0 {
 		t.Fatal("名冊有不合格的 id 要整則略過")
 	}
+}
+
+// 不改全域設定：前一條連線尚在收尾時，也不會影響其他中樞。
+func statsTestIntervals(h *Hub) {
+	st := statsOf(h)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.watchedEvery, st.idleEvery = 1100*time.Millisecond, 2*time.Second
 }
