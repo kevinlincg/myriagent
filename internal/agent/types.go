@@ -159,6 +159,7 @@ type Header struct {
 	Running               bool      `json:"running"`
 	Steer                 bool      `json:"steer"`
 	ExplicitSendModes     bool      `json:"explicitSendModes,omitempty"` // 主機接受明確排隊／引導，與連線或上傳方式無關。
+	ParallelTasks         bool      `json:"parallelTasks,omitempty"`
 	Status                *string   `json:"status"`
 	Titling               bool      `json:"titling"`
 	StartedAt             *int64    `json:"startedAt"`
@@ -266,6 +267,7 @@ type Item struct {
 	AnswerAsMessage    bool                `json:"answerAsMessage,omitempty"` // 答案當作下一則訊息送出（Codex 非同步提問）
 	Plan               []PlanStep          `json:"plan,omitempty"`
 	Attachments        []Attachment        `json:"attachments,omitempty"`
+	ParallelTask       *ParallelTaskView   `json:"parallelTask,omitempty"`
 
 	// Claude：送出時給 CLI 的訊息 uuid（回溯、取消插入要用；convops.go）
 	CliUuid string `json:"cliUuid,omitempty"`

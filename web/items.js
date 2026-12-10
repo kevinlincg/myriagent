@@ -1474,6 +1474,7 @@ const NOTICE_KIND = {
   overloadRetry: { cls: 'retry-wait', icon: 'clock' },
   sideQuestion: { cls: 'side-q', icon: 'question' },
   fork: { cls: 'forked', icon: 'gitBranch' },
+  parallelTask: { cls: 'forked', icon: 'gitBranch' },
 };
 
 function createNote(item, ctx, kind) {
@@ -1485,6 +1486,7 @@ function createNote(item, ctx, kind) {
   setHtml(n._md, item.html, ctx);
   paintHandoff(n);
   startRetryCountdown(n, item, ctx);
+  paintParallelTask(n, item, ctx);
   return n;
 }
 
@@ -1538,6 +1540,17 @@ function fillNote(n, item, prev, ctx) {
     setHtml(n._md, item.html, ctx);
     paintHandoff(n);
   }
+  paintParallelTask(n, item, ctx);
+}
+
+function paintParallelTask(n, item, ctx) {
+  if (n._parallelOpen) { n._parallelOpen.remove(); n._parallelOpen = null; }
+  const id = item.parallelTask?.conversationId;
+  if (!id || !ctx.openConversation) return;
+  const button = h('button', { type: 'button', class: 'btn sm', text: '開啟支線', title: '在新分頁查看支線任務' });
+  button.addEventListener('click', () => ctx.openConversation(id));
+  n._parallelOpen = button;
+  n._md.append(button);
 }
 
 /**
