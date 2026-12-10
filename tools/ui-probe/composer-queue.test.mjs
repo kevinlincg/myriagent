@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { matchSent, sendKey } from '../../web/sendrules.js';
 const source = readFileSync(new URL('../../web/composer.js', import.meta.url), 'utf8');
 function methods(from, to, deps) {
   const text = source.slice(source.indexOf('\n  ' + from + '('), source.indexOf('\n  ' + to + '(')).trim();
@@ -155,4 +156,28 @@ test('新模式限同bundle本機橋接，舊遠端不送未知欄位', () => {
   assert.equal(explicitSendModes.call({ isReplica: () => true }), false);
   window.chrome.webview.localFileUploads = false;
   assert.equal(explicitSendModes.call({ isReplica: () => false }), false);
+});
+
+
+test('舊輪次已接受的ACK只清除送出中，不恢復文字或重送至新輪次', () => {
+  const app = readFileSync(new URL('../../web/app.js', import.meta.url), 'utf8');
+  const clause = app.slice(app.indexOf("    case 'sendAccepted':"), app.indexOf("    case 'sendRejected':"));
+  assert.match(clause, /case 'sendAccepted':/);
+  const route = new Function('m', 'ws', 'flushConv', 'const id = m.conversationId; switch (m.type) {' + clause + '}');
+  const conversation = readFileSync(new URL('../../web/conversation.js', import.meta.url), 'utf8');
+  const funcs = conversation.slice(conversation.indexOf('\n  removeSending('), conversation.indexOf('\n  settleQueued('));
+  const cleared = [], removed = [], changes = [], flushed = [];
+  const cv = new Function('matchSent', 'clearTimeout', 'return new (class {' + funcs + '})')(matchSent, (timer) => cleared.push(timer));
+  cv.sending = [{ key: sendKey('已接受 <方向>\n下一步'), text: '已接受 <方向>\n下一步', afterSeq: 80, state: 'pending', timer: 9, node: { remove: () => removed.push(true) } }];
+  cv.afterChange = (...v) => changes.push(v);
+  cv.restoreText = cv.failSending = () => assert.fail('已接受不得當成失敗或恢復草稿');
+  const ws = { getConv: (id) => id === 'c1' ? cv : null };
+  const ack = { type: 'sendAccepted', conversationId: 'c1', text: '已接受 <方向>\n下一步', html: '已接受 &lt;方向&gt;<br>下一步', reason: '已接受，但對話已切換' };
+  route(ack, ws, (id) => flushed.push(id));
+  assert.equal(cv.sending.length, 0);
+  assert.deepEqual(cleared, [9]); assert.equal(removed.length, 1); assert.deepEqual(changes, [[false]]);
+  assert.deepEqual(flushed, ['c1']);
+  route(ack, ws, () => {}); // 重複 ACK 不會重複操作。
+  route({ ...ack, conversationId: 'gone' }, ws, () => {});
+  assert.equal(removed.length, 1);
 });
