@@ -43,6 +43,7 @@ import { openTaskDetail } from './taskdetail.js';
 import { reportIssue } from './errorreport.js';
 import { speakItem, quickTurnEnded, quickHistoryBlock } from './quickchat.js';
 import { turnReplyId } from './quickchatrules.js';
+import { selfDeviceInfo } from './sidebarrules.js';
 
 /**
  * 項目照實際高度排版的瀏覽器（同 chat.css 的 .it：觸控裝置、不支援捲動錨定的）。每次載入時才問（平板接上或拆下鍵盤會變）
@@ -319,18 +320,20 @@ export class ConvView {
     const online = !remote ? 'true' : device && device.online === true ? 'true' : device && device.online === false ? 'false' : 'unknown';
     if (this.devChip.dataset.online !== online) this.devChip.dataset.online = online;
     const label = this.devChip.querySelector('.chip-label');
-    const name = remote ? (device ? device.name : '其他電腦') : '這台';
+    const self = selfDeviceInfo(state.remote, isHub);
+    const name = remote ? (device ? device.name : '其他電腦') : (self ? self.name : '這台');
     const text = '電腦：' + name;
     if (label.textContent !== text) label.textContent = text;
-    this.devChip.title = (remote ? '新對話會開在 ' + name + offlineNote(device) : '新對話會開在這台') + '；點一下換電腦';
+    this.devChip.title = (remote ? '新對話會開在 ' + name + offlineNote(device) : '新對話會開在 ' + name + '（此機）') + '；點一下換電腦';
   }
 
-  /** 〔桌面遠端操作〕桌面草稿換電腦：這台＋可以開的其他電腦（換過去時沿用目前的帳戶，那台沒有就用那台的第一個） */
+  /** 〔桌面遠端操作〕桌面草稿換電腦：此機＋可以開的其他電腦（換過去時沿用目前的帳戶，那台沒有就用那台的第一個） */
   openPeerDeviceMenu() {
     const hd = this.header;
     if (!hd || !hd.isDraft) return;
     const targets = this.peerDraftTargets();
-    const items = [{ label: '這台電腦', checked: !hd.deviceId, onSelect: () => { if (hd.deviceId) post({ cmd: 'draftSetDevice', conversationId: this.id, deviceId: null }); } }];
+    const self = selfDeviceInfo(state.remote, isHub);
+    const items = [{ label: self ? self.name : '這台電腦', hint: self ? '此機' : null, checked: !hd.deviceId, onSelect: () => { if (hd.deviceId) post({ cmd: 'draftSetDevice', conversationId: this.id, deviceId: null }); } }];
     if (targets.length) items.push({ type: 'sep' }, { type: 'header', label: '在其他電腦開（經伺服器）' });
     for (const t of targets) {
       items.push({

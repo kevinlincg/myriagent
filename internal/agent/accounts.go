@@ -20,8 +20,8 @@ var providerExecutables = map[string]string{"Claude": "claude", "Codex": "codex"
 var implementedProviders = map[string]bool{"Claude": true, "Codex": true, "Antigravity": true, "Grok": true}
 
 var systemDefaultAppearance = map[string][2]string{
-	"Claude": {"Claude（本機）", "#D97757"}, "Codex": {"Codex（本機）", "#19C3A6"},
-	"Antigravity": {"Antigravity（本機）", "#7C8CF8"}, "Grok": {"Grok（本機）", "#A3B83A"},
+	"Claude": {"Claude", "#D97757"}, "Codex": {"Codex", "#19C3A6"},
+	"Antigravity": {"Antigravity", "#7C8CF8"}, "Grok": {"Grok", "#A3B83A"},
 }
 
 // Account 是 accounts.json 的一筆（C# 的 AgentAccount）。ConfigDir 空＝這台的預設資料夾（~/.claude、~/.codex…，或繼承的
@@ -162,6 +162,12 @@ func (h *Hub) loadAccounts() {
 	clean := list[:0]
 	for _, a := range list {
 		if a != nil && a.ID != "" && a.Provider != "" {
+			// 舊版預設帳戶名稱結尾帶「（本機）」，多台同步時每一台都叫本機反而分不出來：載入時自動拿掉
+			if a.IsSystemDefault && strings.HasSuffix(a.Label, "（本機）") {
+				if trimmed := strings.TrimSpace(strings.TrimSuffix(a.Label, "（本機）")); trimmed != "" {
+					a.Label = trimmed
+				}
+			}
 			clean = append(clean, a)
 		}
 	}

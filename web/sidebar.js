@@ -24,8 +24,32 @@ import { sidebarWindows, isFableWindow } from './accountrules.js';
 import { openImportDialog } from './importconv.js';
 import { isFlashing } from './attnflash.js';
 import { autoAccountSupported } from './autoaccountrules.js';
+import { cleanAccountLabel, clampSplitRatio, SPLIT_DEFAULT, selfDeviceInfo, defaultDeckOpen, buildFleetDecks } from './sidebarrules.js';
 
 const isRemoteOnly = (a) => !!a && a.remoteOnly === true;
+
+const PREF_SPLIT = 'myriagent.sb.split';
+const PREF_HIST_FOLD = 'myriagent.sb.histFold';
+const PREF_ACCTS_FOLD = 'myriagent.sb.acctsFold';
+const PREF_MACHINE = 'myriagent.sb.machine';
+const PREF_DECKS = 'myriagent.sb.decks';
+
+function readPref(key, fallback) {
+  try {
+    const v = window.localStorage && window.localStorage.getItem(key);
+    return v === null || v === undefined ? fallback : v;
+  } catch { return fallback; }
+}
+function writePref(key, value) {
+  try { if (window.localStorage) window.localStorage.setItem(key, String(value)); } catch { /* 忽略 */ }
+}
+function readDeckPrefs() {
+  try {
+    const raw = readPref(PREF_DECKS, '');
+    const obj = raw ? JSON.parse(raw) : null;
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+  } catch { return {}; }
+}
 
 let ws = null;          // workspace API
 let dash = null;        // dashboard API（新增帳戶對話框）
@@ -35,8 +59,13 @@ let historyStale = false; // 改名期間、按著清單時有清單更新，改
 let pressing = false;   // 滑鼠或手指按在對話清單上（holdList）
 let pressTimer = 0;
 const PRESS_HOLD_MAX = 3000; // 按著清單最多這麼久不重排（放開的事件萬一沒到，清單也不會一直停在舊的）
-let foldable = false;   // 帳戶區可以收起：手機版、平板（setAccountsFoldable）
-let acctsOpen = false;  // 可以收起時帳戶區展開了沒（只記在這一頁；每次變成可以收起都從收起開始）
+let foldable = false;   // 手機版、平板：帳戶區從收起開始（setAccountsFoldable）
+let acctsOpen = false;  // 手機／平板模式下帳戶區展開了沒
+let desktopAcctsFolded = readPref(PREF_ACCTS_FOLD, '0') === '1';
+let histFolded = readPref(PREF_HIST_FOLD, '0') === '1';
+let splitRatio = clampSplitRatio(readPref(PREF_SPLIT, SPLIT_DEFAULT));
+let selectedMachine = readPref(PREF_MACHINE, 'all') || 'all';
+let deckOpenMap = readDeckPrefs();
 
 // 內容搜尋（桌面問中樞、瀏覽器版問伺服器）：key＝目前查詢的 searchKey、hits＝這個 key 的宿主結果（null＝還沒來）、
 // reqId／reqKey＝最後送出的請求與它的 key（回覆的 requestId 不是它就丟掉）、pending＝這個 key 的第一次結果還沒來、
@@ -73,29 +102,72 @@ export function initSidebar(root, api) {
   const searchingSpin = spinner('sb-searching-spin');
   const searchingText = h('span', { text: '搜尋內容中…' });
   const searching = h('div', { class: 'sb-searching', hidden: true, role: 'status' }, searchingSpin, searchingText);
-  // 〔遠端〕瀏覽器版沒有「重新檢查所有帳戶」（沒有電腦的指令伺服器一律不接受，各台的重新檢查在儀表板）與「新增帳戶」（同儀表板）
-  // 手機版與平板的「帳戶」是展開／收起的按鈕（整列都按得到），收起時旁邊是執行中、等你回應的合計；其他時候是一般的標題
+  // 帳戶區與對話區在桌面與 Hub 皆可自由收合與拖曳縮放；手機／平板維持帳戶區預設收起
   const accTitle = h('span', { class: 'sb-title', text: '帳戶' });
   const accSum = h('span', { class: 'sb-fold-sum' });
   accList.id = 'sbAccts';
-  const accFold = h('button', { type: 'button', class: 'sb-fold', hidden: true, 'aria-controls': 'sbAccts', 'aria-expanded': 'false' },
+  const accFold = h('button', { type: 'button', class: 'sb-fold', 'aria-controls': 'sbAccts', 'aria-expanded': 'true' },
     h('span', { class: 'sb-title', text: '帳戶' }), accSum, icon('chevDown', 'sb-fold-chev'));
-  accFold.addEventListener('click', () => { acctsOpen = !acctsOpen; applyAcctsFold(); });
+  accFold.addEventListener('click', () => {
+    if (foldable) {
+      acctsOpen = !acctsOpen;
+    } else {
+      desktopAcctsFolded = !desktopAcctsFolded;
+      if (desktopAcctsFolded && histFolded) {
+        histFolded = false;
+        writePref(PREF_HIST_FOLD, '0');
+      }
+      writePref(PREF_ACCTS_FOLD, desktopAcctsFolded ? '1' : '0');
+    }
+    applyLayoutSplit();
+  });
+  const rail = h('div', { class: 'sb-rail', role: 'tablist', 'aria-label': '切換電腦', hidden: true });
   const accSec = h('section', { class: 'sb-sec sb-sec-accts owner-only' },
     h('div', { class: 'sb-head' }, accTitle, accFold,
       isHub ? null : iconButton('refresh', '重新檢查所有帳戶的登入與用量', () => post({ cmd: 'accountRefresh', accountId: null }), 'sm')),
-    accList, isHub ? null : addBtn);
+    rail, accList, isHub ? null : addBtn);
+
+  // 可拖曳發光分隔條：自由調整帳戶區與對話區的高度比例（雙擊回復預設）
+  const splitter = h('div', {
+    class: 'sb-split owner-only',
+    role: 'separator',
+    'aria-orientation': 'horizontal',
+    'aria-label': '調整帳戶與對話區高度比例',
+    tabIndex: 0,
+    title: '上下拖曳調整比例（雙擊回復預設）',
+  }, h('span', { class: 'sb-split-grip', 'aria-hidden': 'true' }));
+
+  const histSum = h('span', { class: 'sb-fold-sum' });
+  const histScroll = h('div', { class: 'sb-scroll' }, list, empty, searching);
+  const histTools = h('div', { class: 'sb-tools' }, h('div', { class: 'sb-search' }, icon('search', 'sb-search-ic'), search, hitCount, allBtn), filters);
+  const histFold = h('button', { type: 'button', class: 'sb-fold', 'aria-expanded': 'true' },
+    h('span', { class: 'sb-title', text: '對話' }), histSum, icon('chevDown', 'sb-fold-chev'));
+  histFold.addEventListener('click', () => {
+    histFolded = !histFolded;
+    if (histFolded) {
+      if (foldable) acctsOpen = true;
+      else if (desktopAcctsFolded) {
+        desktopAcctsFolded = false;
+        writePref(PREF_ACCTS_FOLD, '0');
+      }
+    }
+    writePref(PREF_HIST_FOLD, histFolded ? '1' : '0');
+    applyLayoutSplit();
+  });
+
   // 搜尋與篩選放在清單下方、側欄的最左下角（2026-10-23 使用者要求；手機版拇指搆得到）：搜尋框與「全部」在上、篩選下拉在最下面，選單往上開
   const histSec = h('section', { class: 'sb-sec sb-sec-hist' },
-    h('div', { class: 'sb-head' }, h('span', { class: 'sb-title', text: '對話' }),
+    h('div', { class: 'sb-head' }, histFold,
       isHub ? null : iconButton('download', '匯入本機 CLI 歷史對話', () => openImportDialog(ws), 'sm'),
       autoAccountSupported(isHub, window.chrome?.webview?.localFileUploads)
         ? h('button', { type: 'button', class: 'btn sm owner-only', text: '自動開新對話', title: '選代理種類，自動挑選可用帳戶', onClick: newFromSidebar })
         : iconButton('plus', '新對話（Ctrl+N）', newFromSidebar, 'sm owner-only')),
-    h('div', { class: 'sb-scroll' }, list, empty, searching),
-    h('div', { class: 'sb-tools' }, h('div', { class: 'sb-search' }, icon('search', 'sb-search-ic'), search, hitCount, allBtn), filters));
-  root.append(accSec, histSec);
-  els = { root, accSec, accList, accTitle, accFold, accSum, addBtn: isHub ? null : addBtn, list, filters, acctPick, devPick, folderPick, allBtn, search, hitCount, empty, searching, searchingSpin, searchingText, dev: { choices: [], value: null }, folder: { choices: [], value: null } };
+    histScroll, histTools);
+  root.append(accSec, splitter, histSec);
+  els = { root, accSec, rail, accList, accTitle, accFold, accSum, addBtn: isHub ? null : addBtn, splitter, histSec, histFold, histSum, histScroll, histTools, list, filters, acctPick, devPick, folderPick, allBtn, search, hitCount, empty, searching, searchingSpin, searchingText, dev: { choices: [], value: null }, folder: { choices: [], value: null } };
+  bindSplitter(splitter);
+  bindHoloSpotlight(accList);
+  applyLayoutSplit();
   // 按著清單的期間不重排：按下到放開之間清單重排（這一輪結束、對話跳到最上面），按著的那一列被搬走或換了位置，
   // Chromium 就不送 click，要點第二下才切得過去（2026-10-26 使用者回報）。放開的事件之後才送 click，等它送完再補畫
   list.addEventListener('pointerdown', (ev) => { if (ev.isPrimary) holdList(true); });
@@ -104,23 +176,293 @@ export function initSidebar(root, api) {
   window.addEventListener('pointercancel', release, true);
   window.addEventListener('blur', release);
   bindAccountDrag(accList);
-  watchFarRows(list.parentElement);
-  // 〔同步〕電腦改名、上下線：清單的電腦徽章跟著更新（只在名稱、在線或「重新連線中」變了時重畫；sync 的推送很頻繁）
+  watchFarRows(histScroll);
+  // 〔同步〕電腦改名、上下線：艦隊切換列、電腦艙體與對話電腦徽章同步更新
   let devSig = '';
   on('remote-changed', () => {
     const list = state.remote && Array.isArray(state.remote.devices) ? state.remote.devices : [];
-    const sig = JSON.stringify(list.map((d) => d && [d.id, d.name, d.online, d.reconnecting === true]));
-    if (sig !== devSig) { devSig = sig; renderHistory(); }
+    const sig = JSON.stringify(list.map((d) => d && [d.id, d.name, d.online, d.reconnecting === true, d.self === true, d.revoked === true]));
+    if (sig !== devSig) { devSig = sig; renderAccounts(); renderHistory(); }
   });
 }
 
-// ───── 帳戶精簡卡 ─────
+// ───── 帳戶／對話上下分隔條與收合 ─────
+function bindSplitter(sp) {
+  let dragging = false;
+  sp.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary) return;
+    e.preventDefault();
+    dragging = true;
+    sp.classList.add('dragging');
+    els.root.classList.add('is-resizing');
+    try { sp.setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
+  });
+  sp.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const rect = els.root.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    splitRatio = clampSplitRatio((e.clientY - rect.top) / rect.height);
+    els.root.style.setProperty('--sb-accts-pct', (splitRatio * 100).toFixed(1) + '%');
+  });
+  const endDrag = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    sp.classList.remove('dragging');
+    els.root.classList.remove('is-resizing');
+    try { sp.releasePointerCapture(e.pointerId); } catch { /* 忽略 */ }
+    writePref(PREF_SPLIT, splitRatio);
+    scheduleFarRows();
+  };
+  sp.addEventListener('pointerup', endDrag);
+  sp.addEventListener('pointercancel', endDrag);
+  sp.addEventListener('dblclick', () => {
+    splitRatio = SPLIT_DEFAULT;
+    writePref(PREF_SPLIT, splitRatio);
+    applyLayoutSplit();
+  });
+  sp.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    splitRatio = clampSplitRatio(splitRatio + (e.key === 'ArrowDown' ? 0.04 : -0.04));
+    writePref(PREF_SPLIT, splitRatio);
+    applyLayoutSplit();
+  });
+}
+
+/** 游標微光跟隨（Holo Spotlight）：只在有懸停能力時啟用，走單一 rAF 節流，不觸發重排 */
+function bindHoloSpotlight(container) {
+  let activeCard = null;
+  let raf = 0;
+  let px = 0;
+  let py = 0;
+  container.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    const card = e.target instanceof Element ? e.target.closest('.macct') : null;
+    if (activeCard && activeCard !== card) activeCard.classList.remove('holo-hot');
+    activeCard = card;
+    if (!card) return;
+    px = e.clientX;
+    py = e.clientY;
+    if (!raf) {
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (!activeCard || !activeCard.isConnected) return;
+        const r = activeCard.getBoundingClientRect();
+        activeCard.style.setProperty('--mx', (px - r.left).toFixed(1) + 'px');
+        activeCard.style.setProperty('--my', (py - r.top).toFixed(1) + 'px');
+        activeCard.classList.add('holo-hot');
+      });
+    }
+  }, { passive: true });
+  container.addEventListener('pointerleave', () => {
+    if (activeCard) { activeCard.classList.remove('holo-hot'); activeCard = null; }
+  });
+}
+
+function applyLayoutSplit() {
+  if (!els) return;
+  const acctsFolded = foldable ? !acctsOpen : desktopAcctsFolded;
+  const histHide = !foldable && histFolded;
+  els.root.style.setProperty('--sb-accts-pct', (splitRatio * 100).toFixed(1) + '%');
+
+  els.accTitle.hidden = true;
+  els.accFold.hidden = false;
+  els.accFold.setAttribute('aria-expanded', String(!acctsFolded));
+  els.accFold.title = acctsFolded ? '展開帳戶區' : '收起帳戶區';
+  els.accSec.classList.toggle('foldable', foldable);
+  els.accSec.classList.toggle('folded', acctsFolded);
+  els.accSec.classList.toggle('expanded-full', !acctsFolded && histHide);
+  els.rail.hidden = acctsFolded || els.rail.childElementCount === 0;
+  els.accList.hidden = acctsFolded;
+  if (els.addBtn) els.addBtn.hidden = acctsFolded;
+
+  els.histFold.setAttribute('aria-expanded', String(!histHide));
+  els.histFold.title = histHide ? '展開對話清單' : '收起對話清單（讓帳戶區看更長）';
+  els.histSec.classList.toggle('folded', histHide);
+  els.histScroll.hidden = histHide;
+  els.histTools.hidden = histHide;
+
+  // 兩區都展開且非手機收起模式時才顯示拖曳分隔條
+  els.splitter.hidden = foldable || acctsFolded || histHide;
+  renderFoldSummary();
+  renderHistSummary();
+  if (!histHide) scheduleFarRows();
+}
+
+// ───── 帳戶精簡卡與電腦艦隊分組 ─────
+function isDeckOpen(d) {
+  if (selectedMachine === d.id) return true;
+  if (Object.prototype.hasOwnProperty.call(deckOpenMap, d.id)) return !!deckOpenMap[d.id];
+  return defaultDeckOpen(d.self, isHub);
+}
+
+function toggleDeckOpen(d) {
+  deckOpenMap[d.id] = !isDeckOpen(d);
+  writePref(PREF_DECKS, JSON.stringify(deckOpenMap));
+  renderAccounts();
+}
+
+function selectMachine(id) {
+  selectedMachine = id || 'all';
+  writePref(PREF_MACHINE, selectedMachine);
+  renderAccounts();
+}
+
 export function renderAccounts() {
   if (!els) return;
-  reconcile(els.accList, state.accounts, (a) => a.id, createMiniCard, updateMiniCard);
+  const fleet = buildFleetDecks({ accounts: state.accounts, remote: state.remote, tokens: state.tokens, isHub });
+  if (!fleet.hasMultiDevice) {
+    els.rail.textContent = '';
+    els.rail.hidden = true;
+    els.accList.classList.remove('has-decks');
+    reconcile(els.accList, state.accounts, (a) => a.id, createMiniCard, updateMiniCard);
+  } else {
+    if (selectedMachine !== 'all' && !fleet.decks.some((d) => d.id === selectedMachine)) {
+      selectedMachine = 'all';
+      writePref(PREF_MACHINE, 'all');
+    }
+    renderFleetRail(fleet.decks);
+    els.accList.classList.add('has-decks');
+    const visibleDecks = selectedMachine === 'all' ? fleet.decks : fleet.decks.filter((d) => d.id === selectedMachine);
+    const entries = visibleDecks.map((d) => ({ kind: 'deck', key: 'deck:' + d.id, deck: d, focused: selectedMachine === d.id }));
+    for (const a of fleet.ungrouped) entries.push({ kind: 'acct', key: 'raw:' + a.id, account: a });
+    reconcile(els.accList, entries, (e) => e.key, createFleetNode, updateFleetNode);
+  }
+  const acctsFolded = foldable ? !acctsOpen : desktopAcctsFolded;
+  els.rail.hidden = acctsFolded || !fleet.hasMultiDevice;
   updateAccountPick();
   renderFoldSummary();
   markAnyRunning();
+}
+
+function renderFleetRail(decks) {
+  const pills = [{ key: 'all', all: true, count: decks.length, onlineCount: decks.filter((d) => d.online).length, running: decks.reduce((n, d) => n + d.running, 0) }]
+    .concat(decks.map((d) => ({ key: d.id, deck: d })));
+  reconcile(els.rail, pills, (p) => p.key, createRailPill, updateRailPill);
+}
+
+function createRailPill(p) {
+  const b = h('button', { type: 'button', class: 'sb-mpill', role: 'tab' });
+  if (p.all) {
+    const ic = h('span', { class: 'sb-mpill-star', text: '✦', 'aria-hidden': 'true' });
+    const lbl = h('span', { class: 'sb-mpill-name', text: '全部' });
+    const cnt = h('span', { class: 'sb-mpill-cnt' });
+    b.append(ic, lbl, cnt);
+    b._els = { all: true, cnt };
+    b.addEventListener('click', () => selectMachine('all'));
+  } else {
+    const orb = h('span', { class: 'sb-mpill-orb', 'aria-hidden': 'true' });
+    const name = h('span', { class: 'sb-mpill-name' });
+    const selfTag = h('span', { class: 'sb-self-tag', text: '此機', hidden: true });
+    const run = h('span', { class: 'sb-mpill-run', hidden: true });
+    b.append(orb, name, selfTag, run);
+    b._els = { all: false, orb, name, selfTag, run };
+    b.addEventListener('click', () => selectMachine(b.dataset.machine));
+  }
+  updateRailPill(b, p);
+  return b;
+}
+
+function updateRailPill(b, p) {
+  const e = b._els;
+  const active = selectedMachine === p.key;
+  b.classList.toggle('active', active);
+  b.setAttribute('aria-selected', String(active));
+  if (e.all) {
+    b.dataset.machine = 'all';
+    setText(e.cnt, String(p.count));
+    b.classList.toggle('is-busy', p.running > 0);
+    setTitle(b, '顯示全部 ' + p.count + ' 台電腦（' + p.onlineCount + ' 台在線）');
+  } else {
+    const d = p.deck;
+    b.dataset.machine = d.id;
+    b.style.setProperty('--deck-acc', d.accent);
+    b.dataset.online = d.online ? 'true' : d.reconnecting ? 'reconnecting' : 'false';
+    b.classList.toggle('is-busy', d.running > 0);
+    setText(e.name, d.name);
+    setHidden(e.selfTag, !d.self);
+    setHidden(e.run, d.running <= 0);
+    if (d.running > 0) setText(e.run, String(d.running));
+    setTitle(b, d.name + (d.self ? '（此機）' : '') + '・' + (d.online ? '在線' : d.reconnecting ? '重新連線中' : '離線') + '・' + d.totalCount + ' 個帳戶');
+  }
+}
+
+function createFleetNode(entry) {
+  if (entry.kind === 'acct') return createMiniCard(entry.account);
+  return createMachineDeck(entry);
+}
+
+function updateFleetNode(node, entry) {
+  if (entry.kind === 'acct') { updateMiniCard(node, entry.account); return; }
+  updateMachineDeck(node, entry);
+}
+
+function createMachineDeck(entry) {
+  const deck = h('div', { class: 'sb-deck' });
+  const beam = h('span', { class: 'sb-deck-beam', 'aria-hidden': 'true' });
+  const orb = h('span', { class: 'sb-deck-orb', 'aria-hidden': 'true' });
+  const name = h('span', { class: 'sb-deck-name' });
+  const selfTag = h('span', { class: 'sb-self-tag', text: '此機', hidden: true });
+  const run = h('span', { class: 'macct-run sb-deck-run', hidden: true }, spinner('macct-spin'), h('span', { class: 'sb-deck-run-n' }));
+  const wait = h('span', { class: 'macct-wait sb-deck-wait', hidden: true }, h('span'));
+  const tok = h('span', { class: 'sb-deck-tok', hidden: true });
+  const cnt = h('span', { class: 'sb-deck-cnt' });
+  const chev = icon('chevDown', 'sb-deck-chev');
+  const head = h('button', { type: 'button', class: 'sb-deck-head' }, orb, name, selfTag, run, wait, tok, cnt, chev);
+  const body = h('div', { class: 'sb-deck-body' });
+  const empty = h('div', { class: 'sb-deck-empty', hidden: true, text: '這台電腦還沒有帳戶' });
+  deck.append(beam, head, body, empty);
+  deck._els = { head, orb, name, selfTag, run, runN: run.lastChild, wait, waitN: wait.firstChild, tok, cnt, chev, body, empty };
+  head.addEventListener('click', () => {
+    if (deck._focused) { selectMachine('all'); return; }
+    if (deck._deck) toggleDeckOpen(deck._deck);
+  });
+  updateMachineDeck(deck, entry);
+  return deck;
+}
+
+function updateMachineDeck(deck, entry) {
+  const d = entry.deck;
+  const e = deck._els;
+  deck._deck = d;
+  deck._focused = entry.focused;
+  const open = entry.focused || isDeckOpen(d);
+  deck.dataset.device = d.id;
+  deck.dataset.online = d.online ? 'true' : d.reconnecting ? 'reconnecting' : 'false';
+  deck.style.setProperty('--deck-acc', d.accent);
+  deck.classList.toggle('is-self', !!d.self);
+  deck.classList.toggle('is-open', open);
+  deck.classList.toggle('is-focused', !!entry.focused);
+  deck.classList.toggle('is-busy', d.running > 0);
+  setTempo(deck, accountPulse('ready', false, d.running).tempo);
+
+  setText(e.name, d.name);
+  setHidden(e.selfTag, !d.self);
+  setHidden(e.run, d.running <= 0);
+  if (d.running > 0) setText(e.runN, String(d.running));
+  setHidden(e.wait, d.waiting <= 0);
+  if (d.waiting > 0) setText(e.waitN, d.waiting > 1 ? String(d.waiting) : '!');
+  const totalTok = d.todayIn + d.todayOut;
+  setHidden(e.tok, totalTok <= 0);
+  if (totalTok > 0) setText(e.tok, fmtShort(totalTok));
+  setText(e.cnt, String(d.totalCount));
+  e.head.setAttribute('aria-expanded', String(open));
+  setTitle(e.head, d.name + (d.self ? '（此機）' : '') + '・' + (d.online ? '在線' : d.reconnecting ? '重新連線中' : '離線')
+    + '・' + d.readyCount + '/' + d.totalCount + ' 個可用帳戶' + (entry.focused ? '\n點一下回到全部電腦' : open ? '\n點一下收合' : '\n點一下展開'));
+
+  setHidden(e.body, !open || d.items.length === 0);
+  setHidden(e.empty, !open || d.items.length > 0);
+  if (open) {
+    reconcile(e.body, d.items, (it) => it.key, createDeckCard, updateDeckCard);
+  }
+}
+
+function createDeckCard(item) {
+  return createMiniCard(item.account, item);
+}
+
+function updateDeckCard(card, item) {
+  updateMiniCard(card, item.account, item);
 }
 
 /** 帳戶區可不可以收起（手機版、平板；app.js 的 applyChrome 每次都呼叫）：變成可以收起時從收起開始，變回不行時照常顯示 */
@@ -128,25 +470,13 @@ export function setAccountsFoldable(on) {
   if (!els || foldable === !!on) return;
   foldable = !!on;
   acctsOpen = false;
-  applyAcctsFold();
-}
-
-function applyAcctsFold() {
-  const folded = foldable && !acctsOpen;
-  els.accTitle.hidden = foldable;
-  els.accFold.hidden = !foldable;
-  els.accFold.setAttribute('aria-expanded', String(!folded));
-  els.accFold.title = folded ? '顯示帳戶' : '收起帳戶';
-  els.accSec.classList.toggle('foldable', foldable);
-  els.accSec.classList.toggle('folded', folded);
-  els.accList.hidden = folded;
-  if (els.addBtn) els.addBtn.hidden = folded; // 桌面在平板上：「新增帳戶」跟著帳戶清單收起
-  renderFoldSummary();
+  applyLayoutSplit();
 }
 
 /** 收起的帳戶區標題旁的合計：帳戶數、執行中、等背景工作回報、等你回應、背景程式（同帳戶卡的算法，含其他在線電腦的） */
 function renderFoldSummary() {
-  if (!els || !foldable) return;
+  if (!els) return;
+  const acctsFolded = foldable ? !acctsOpen : desktopAcctsFolded;
   let running = 0;
   let waiting = 0;
   let background = 0;
@@ -161,7 +491,7 @@ function renderFoldSummary() {
     subagents += s.subagents;
   }
   const n = state.accounts.length;
-  const sig = n + '|' + running + '|' + waiting + '|' + background + '|' + programs + '|' + subagents;
+  const sig = (acctsFolded ? '1' : '0') + '|' + n + '|' + running + '|' + waiting + '|' + background + '|' + programs + '|' + subagents;
   if (els.accSum._sig === sig) return;
   els.accSum._sig = sig;
   els.accSum.textContent = '';
@@ -171,6 +501,25 @@ function renderFoldSummary() {
   if (background) els.accSum.append(h('span', { class: 'macct-bg', title: background + ' 個對話等背景工作回報' }, h('span', { class: 'bg-ring macct-bg-ring', 'aria-hidden': 'true' }), h('span', { text: String(background) })));
   if (waiting) els.accSum.append(h('span', { class: 'macct-wait', title: waiting + ' 個對話等待你回應' }, h('span', { text: String(waiting) })));
   if (programs) els.accSum.append(h('span', { class: 'macct-prog', title: programs + ' 個對話的背景程式還在跑' }, icon('terminal'), h('span', { text: String(programs) })));
+}
+
+/** 對話區標題旁的摘要：總數、執行中、等待你回應（收起時也能一眼看到有事要處理） */
+function renderHistSummary() {
+  if (!els) return;
+  const total = state.conversations.length;
+  let running = 0;
+  let waiting = 0;
+  for (const c of state.conversations) {
+    if (c.running) running++;
+    if (c.waiting) waiting++;
+  }
+  const sig = total + '|' + running + '|' + waiting;
+  if (els.histSum._sig === sig) return;
+  els.histSum._sig = sig;
+  els.histSum.textContent = '';
+  els.histSum.append(h('span', { class: 'sb-fold-n', text: String(total) }));
+  if (running) els.histSum.append(h('span', { class: 'macct-run', title: running + ' 個對話執行中' }, spinner('macct-spin'), h('span', { text: String(running) })));
+  if (waiting) els.histSum.append(h('span', { class: 'macct-wait', title: waiting + ' 個對話等待你回應' }, h('span', { text: String(waiting) })));
 }
 
 /**
@@ -228,7 +577,7 @@ function fitNames() {
   });
 }
 
-function createMiniCard(a) {
+function createMiniCard(a, deckItem = null) {
   const card = h('div', { class: 'macct', role: 'button', tabIndex: 0, draggable: true });
   // .macct-name 是裁切的框，名稱在裡面的 .macct-name-run（跑馬燈捲動的是它）
   const nameRun = h('span', { class: 'macct-name-run' });
@@ -246,15 +595,18 @@ function createMiniCard(a) {
   // 背景程式（2026-10-24）：這一輪結束了、但代理開的程式脫離 CLI 還在跑的對話數（CLI 不會回報、跑完也不叫回代理，和等背景工作回報分開）；
   // 靜態的終端機圖示，滑過列出對話與程式
   const prog = h('span', { class: 'macct-prog', hidden: true }, icon('terminal'), h('span', { class: 'macct-prog-n' }, progN.num));
-  const newBtn = iconButton('plus', '用這個帳戶開新對話', (e) => { e.stopPropagation(); ws.newConversation(card.dataset.key); emit('sidebar-picked'); }, 'macct-new sm');
+  const accountIdOf = () => card.dataset.accountId || card.dataset.key;
+  const newBtn = iconButton('plus', '用這個帳戶開新對話', (e) => {
+    e.stopPropagation();
+    const devId = card.dataset.deviceId || null;
+    ws.newConversation(accountIdOf(), undefined, undefined, isHub ? devId : null);
+    emit('sidebar-picked');
+  }, 'macct-new sm');
   // 用量圓環在卡片右側，佔名稱與狀態兩行的高度
   const meters = h('span', { class: 'macct-meters' });
   const stale = h('span', { class: 'macct-stale', hidden: true });
-  // 〔同步〕各電腦的登入小點（devices 是陣列的帳戶才有）
+  // 〔同步〕其他同步電腦標籤（或單機模式下的小點）
   const devs = h('span', { class: 'macct-devs', hidden: true });
-  // 今日 token 計數（宿主的 tokens 訊息；瀏覽器版是各電腦的合計）放在狀態那一行、取代方案名稱（方案名稱在滑過卡片的提示裡）：
-  // in（輸入，含快取）與 out（輸出）分開，精簡格式（1.264M）；精確值與快取讀取在滑過的說明。
-  // 同一行還有過時標示、各電腦小點而放不下標籤時，CSS（容器查詢）收起 in／out 標籤、改用斜線隔開
   // 今日 token：帳戶色系的計數器（fx.css 由卡片的 --acc 算出 --tk，out 是主色、in 退一階——掛 .mtok-in；亂碼是駭客任務風格的半形片假名）
   const tokIn = tokenCounter(fmtShort, null, MATRIX_GLYPHS);
   const tokOut = tokenCounter(fmtShort, null, MATRIX_GLYPHS);
@@ -263,31 +615,29 @@ function createMiniCard(a) {
     h('span', { class: 'mtok-sep', text: '/', 'aria-hidden': 'true' }),
     h('span', { class: 'mtok-tag mtok-out', text: 'out' }), h('span', { class: 'mtok-v' }, tokOut.num));
   const subText = h('span', { class: 'macct-sub-text' });
-  // 登入即將到期（剩 3 天內，loginrules.js）：名稱那一行的琥珀色小膠囊（登入圖示＋剩餘時間），已到期是紅色；點一下重新登入（不切換篩選）。
-  // 放在名稱那一行（名稱會省略）而不是狀態那一行：那一行已經有 token 數、過時的時鐘與裝置小點，再放會把 token 數擠到裁切
   const login = h('button', { type: 'button', class: 'macct-login', hidden: true });
   login.addEventListener('click', (ev) => {
     ev.stopPropagation();
-    const acc = accountOf(card.dataset.key);
+    const acc = accountOf(accountIdOf());
     if (acc && !acc.loginBusy) post({ cmd: 'accountLogin', accountId: acc.id });
   });
   const sub = h('span', { class: 'macct-sub' }, h('span', { class: 'macct-dot' }), subText, tok, stale, devs);
   const top = h('span', { class: 'macct-top' }, name, run, agents, bg, wait, prog, login, newBtn);
   card.append(h('span', { class: 'macct-bar' }), top, sub, meters);
   card._els = { name, nameRun, run, agents, bg, wait, prog, runN, bgN, progN, agentsN, sub, subText, meters, stale, devs, top, newBtn, tok, tokIn, tokOut, login };
-  // remoteOnly 卡：點擊與 Enter 開「在這台登入」（沒有對話可以篩選）；本機帳戶照舊切換篩選
+  // remoteOnly 卡：點擊與 Enter 開「在這台登入」（沒有對話可以篩選）；其餘帳戶切換篩選
   const activate = () => {
-    const acc = accountOf(card.dataset.key);
+    const acc = accountOf(accountIdOf());
     if (isRemoteOnly(acc)) dash.accountMenu(acc, card);
-    else toggleFilter(card.dataset.key);
+    else toggleFilter(accountIdOf());
   };
   card.addEventListener('click', activate);
   card.addEventListener('keydown', (e) => {
     if (e.target !== card) return; // 卡片內「＋」按鈕的 Enter／空白鍵交給按鈕自己
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); }
   });
-  card.addEventListener('contextmenu', (e) => { e.preventDefault(); const acc = accountOf(card.dataset.key); if (acc) dash.accountMenu(acc, null, { x: e.clientX, y: e.clientY }); });
-  updateMiniCard(card, a);
+  card.addEventListener('contextmenu', (e) => { e.preventDefault(); const acc = accountOf(accountIdOf()); if (acc) dash.accountMenu(acc, null, { x: e.clientX, y: e.clientY }); });
+  updateMiniCard(card, a, deckItem);
   return card;
 }
 
@@ -298,59 +648,90 @@ function showBadge(el, show, first, target = el) {
   if (appear) replayClass(target, 'fx-badge-in', BADGE_FX_MS);
 }
 
-function updateMiniCard(card, a) {
+function updateMiniCard(card, a, deckItem = null) {
   const e = card._els;
-  const remoteOnly = isRemoteOnly(a);
+  card.dataset.accountId = a.id;
+  if (deckItem) card.dataset.deviceId = deckItem.deviceId;
+  else delete card.dataset.deviceId;
+  const remoteOnly = deckItem ? deckItem.remoteOnlyInDeck : isRemoteOnly(a);
+  const canDrag = !isRemoteOnly(a) && (!deckItem || deckItem.isSelfDevice);
   setAcc(card, a.color, a.provider);
   card.classList.toggle('remote-only', remoteOnly);
-  if (card.draggable !== !remoteOnly) card.draggable = !remoteOnly;
+  if (card.draggable !== canDrag) card.draggable = canDrag;
   // remoteOnly 沒有＋按鈕（不能用它開對話）：從 DOM 拿掉，不只是藏起來
   if (remoteOnly && e.newBtn.isConnected) e.newBtn.remove();
   else if (!remoteOnly && !e.newBtn.isConnected) e.top.append(e.newBtn);
-  if (e.nameRun.textContent !== a.label) {
-    e.nameRun.textContent = a.label;
+  const displayLabel = cleanAccountLabel(a.label);
+  if (e.nameRun.textContent !== displayLabel) {
+    e.nameRun.textContent = displayLabel;
     scheduleFitName(e.name); // 框的寬度不跟著名稱變（ResizeObserver 不會通知），自己重量
   }
-  // 執行中、等背景工作回報、等你回應：〔同步〕加上其他在線電腦的（otherSessions），滑過的說明寫其中幾個在其他電腦
-  const s = sessionTotals(a);
+  const s = deckItem ? deckItem.sessions : sessionTotals(a);
+  const otherRun = deckItem ? 0 : s.otherRunning;
+  const otherBg = deckItem ? 0 : s.otherBackground;
+  const otherWait = deckItem ? 0 : s.otherWaiting;
+  const effStatus = (deckItem ? deckItem.status : a.status) || 'checking';
   // 持續動畫：同儀表板的大卡（已登入沒在跑是怠速，在跑時執行中的對話越多越快）
-  setPulse(card, accountPulse(a.status, remoteOnly, s.running), pulsePhase(a.id));
-  // 徽章從沒有變成有：彈出一下（fx.css 的 .fx-badge-in；卡片第一次畫的時候不播）；數字變了解碼（計數器隱藏時也照樣記住數字）
+  setPulse(card, accountPulse(effStatus, remoteOnly, s.running), pulsePhase(a.id));
   const first = !card._badgesShown;
   card._badgesShown = true;
   showBadge(e.run, !!s.running, first);
   e.runN.set(s.running);
-  setTitle(e.run, sessionTitle(s.running, s.otherRunning, '執行中'));
+  setTitle(e.run, sessionTitle(s.running, otherRun, '執行中'));
   showBadge(e.agents, !!s.subagents, first);
   e.agentsN.set(s.subagents);
   setTitle(e.agents, subagentsTooltip(a));
   showBadge(e.bg, !!s.background, first);
   e.bgN.set(s.background);
-  setTitle(e.bg, sessionTitle(s.background, s.otherBackground, '等背景工作回報'));
+  setTitle(e.bg, sessionTitle(s.background, otherBg, '等背景工作回報'));
   showBadge(e.wait, !!s.waiting, first, e.wait.firstElementChild);
-  setTitle(e.wait, sessionTitle(s.waiting, s.otherWaiting, '等待你回應'));
+  setTitle(e.wait, sessionTitle(s.waiting, otherWait, '等待你回應'));
   showBadge(e.prog, !!s.programs, first);
   e.progN.set(s.programs);
   setTitle(e.prog, programsTitle(a));
-  if (card.dataset.status !== (a.status || 'checking')) card.dataset.status = a.status || 'checking';
-  const statusText = remoteOnly ? '這台未登入' : a.status === 'ready' ? (a.plan || a.provider) : (a.statusText || STATUS_LABEL[a.status] || '');
+  if (card.dataset.status !== effStatus) card.dataset.status = effStatus;
+  const effStatusText = deckItem ? deckItem.statusText : a.statusText;
+  const effEmail = (deckItem && deckItem.email) || a.email || '';
+  const statusText = remoteOnly
+    ? (deckItem ? '僅在 ' + deckItem.deviceName + ' 登入' : '此機未登入')
+    : effStatus === 'ready' ? (a.plan || a.provider) : (effStatusText || STATUS_LABEL[effStatus] || '');
   setText(e.subText, statusText);
-  // email 不佔卡片的位置（儀表板的帳戶大卡才顯示），只放在滑過的提示；登入到期（Claude）也寫在這裡
   const lx = updateLogin(card, a, Date.now());
   setTitle(card, remoteOnly
     ? remoteOnlyTitle(a)
-    : a.label + '（' + a.provider + (a.plan ? '・' + a.plan : '') + '）\n' + (a.email ? a.email + '\n' : '') + (a.statusText || '')
-      + (lx ? '\n' + loginExpiryText(lx, fmtDateTime(lx.at)) : '') + '\n點一下只顯示這個帳戶的對話');
+    : displayLabel + '（' + a.provider + (a.plan ? '・' + a.plan : '') + '）'
+      + (deckItem ? '\n電腦：' + deckItem.deviceName + (deckItem.isSelfDevice ? '（此機）' : '') : '')
+      + (effEmail ? '\n' + effEmail : '')
+      + (effStatusText ? '\n' + effStatusText : '')
+      + (lx ? '\n' + loginExpiryText(lx, fmtDateTime(lx.at)) : '')
+      + '\n點一下只顯示這個帳戶的對話');
   card.classList.toggle('filtered', !remoteOnly && state.filterAccount === a.id);
   updateTokens(card, a);
-  // 〔同步〕裝置小點：內容沒變不重畫
-  const devSig = Array.isArray(a.devices) ? deviceStripSig(a) : '';
-  if (e.devs._sig !== devSig) {
-    e.devs._sig = devSig;
-    e.devs.textContent = '';
-    const strip = devSig ? deviceStrip(a) : null;
-    if (strip) e.devs.append(strip);
-    e.devs.hidden = !strip;
+  // 〔同步〕電腦艙體模式下顯示清楚的「其他同步機器」標籤；單機模式沿用裝置小點
+  if (deckItem) {
+    const others = deckItem.syncedOthers || [];
+    const devSig = 'chips:' + others.map((o) => o.id + ':' + o.name + ':' + (o.online ? '1' : '0')).join('|');
+    if (e.devs._sig !== devSig) {
+      e.devs._sig = devSig;
+      e.devs.textContent = '';
+      if (others.length) {
+        const names = others.map((o) => o.name + (o.self ? '（此機）' : '')).join('、');
+        const chip = h('span', { class: 'macct-sync-tag', title: '同步於其他電腦：' + names },
+          h('span', { class: 'macct-sync-dot', 'aria-hidden': 'true' }),
+          h('span', { text: others.length === 1 ? others[0].name : '+' + others.length + ' 台' }));
+        e.devs.append(chip);
+      }
+      e.devs.hidden = others.length === 0;
+    }
+  } else {
+    const devSig = Array.isArray(a.devices) ? deviceStripSig(a) : '';
+    if (e.devs._sig !== devSig) {
+      e.devs._sig = devSig;
+      e.devs.textContent = '';
+      const strip = devSig ? deviceStrip(a) : null;
+      if (strip) e.devs.append(strip);
+      e.devs.hidden = !strip;
+    }
   }
   // 用量圓環：前兩個時間窗（Claude Code 另外在最後加上每週・Fable），百分比與重置倒數寫在圈內。資料過時（例如權杖過期查不到）時圓環變灰，狀態那一行加時鐘與資料的年紀。
   // 圓環就地更新（數值變了弧線滑過去），時間窗的個數變了才重建
@@ -429,13 +810,14 @@ function updateTokens(card, a) {
   }
 }
 
-/** tokens 訊息：只更新各卡的 token 列（不重畫整張卡） */
+/** tokens 訊息：只更新各卡的 token 列與艙體合計（不重畫整張卡） */
 export function renderTokens() {
   if (!els) return;
-  for (const card of els.accList.children) {
-    const a = card._els ? accountOf(card.dataset.key) : null;
+  for (const card of els.accList.querySelectorAll('.macct')) {
+    const a = card._els ? accountOf(card.dataset.accountId || card.dataset.key) : null;
     if (a) updateTokens(card, a);
   }
+  if (els.accList.classList.contains('has-decks')) renderAccounts();
 }
 
 /** 過時標示：時鐘＋資料的年紀（8h），滑過看取得時間與原因 */
@@ -530,8 +912,8 @@ export function tickMinute(now) {
   if (!els) return;
   for (const m of els.accList.querySelectorAll('.mmeter[data-reset-at], .mmeter[data-stale-at]')) setMeterReset(m, now);
   for (const b of els.accList.querySelectorAll('.mstale')) setStaleAge(b, now);
-  for (const card of els.accList.children) {
-    const a = card._els ? accountOf(card.dataset.key) : null;
+  for (const card of els.accList.querySelectorAll('.macct')) {
+    const a = card._els ? accountOf(card.dataset.accountId || card.dataset.key) : null;
     if (a) updateLogin(card, a, now);
   }
 }
@@ -543,10 +925,11 @@ function toggleFilter(id) {
 // ───── 拖曳排序帳戶 ─────
 function bindAccountDrag(list) {
   let dragId = null;
+  const acctIdOf = (card) => (card ? card.dataset.accountId || card.dataset.key : null);
   list.addEventListener('dragstart', (e) => {
     const card = e.target.closest('.macct');
-    if (!card || card.classList.contains('remote-only')) return;
-    dragId = card.dataset.key;
+    if (!card || !card.draggable || card.classList.contains('remote-only')) return;
+    dragId = acctIdOf(card);
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('application/x-myriagent-account', dragId);
     card.classList.add('dragging');
@@ -556,7 +939,7 @@ function bindAccountDrag(list) {
     e.preventDefault();
     const over = localCard(e.target);
     list.querySelectorAll('.drop-above,.drop-below').forEach((n) => n.classList.remove('drop-above', 'drop-below'));
-    if (over && over.dataset.key !== dragId) {
+    if (over && acctIdOf(over) !== dragId) {
       const r = over.getBoundingClientRect();
       over.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-above' : 'drop-below');
     }
@@ -567,9 +950,10 @@ function bindAccountDrag(list) {
     const over = localCard(e.target);
     // 只排本機帳戶（D28）：remoteOnly 的 id 是邏輯帳戶 id，不放進 accountReorder 的 ids
     const ids = state.accounts.filter((a) => !isRemoteOnly(a)).map((a) => a.id).filter((x) => x !== dragId);
-    if (over && over.dataset.key !== dragId) {
+    const overId = acctIdOf(over);
+    if (over && overId !== dragId) {
       const r = over.getBoundingClientRect();
-      let i = ids.indexOf(over.dataset.key);
+      let i = ids.indexOf(overId);
       if (e.clientY >= r.top + r.height / 2) i++;
       ids.splice(i, 0, dragId);
       // 先在畫面上排好（remoteOnly 留在原來的位置），宿主之後送來的 accounts 為準
@@ -586,10 +970,10 @@ function bindAccountDrag(list) {
     dragId = null;
     list.querySelectorAll('.dragging,.drop-above,.drop-below').forEach((n) => n.classList.remove('dragging', 'drop-above', 'drop-below'));
   }
-  /** 拖曳的落點只能是本機帳戶的卡 */
+  /** 拖曳的落點只能是可排序的本機帳戶卡 */
   function localCard(target) {
     const card = target && target.closest ? target.closest('.macct') : null;
-    return card && !card.classList.contains('remote-only') ? card : null;
+    return card && card.draggable && !card.classList.contains('remote-only') ? card : null;
   }
 }
 
@@ -634,12 +1018,21 @@ function setPick(b, label, dot, on, tip) {
 const onlineColor = (c) => (c.value === 'local' ? null : c.online === true ? 'var(--green)' : 'var(--text-3)');
 const onlineText = (c) => (c.online === true ? '線上' : c.online === false ? (c.reconnecting ? '重新連線中' : '離線') : '');
 
+function deviceChoiceLabel(c) {
+  if (!c) return '';
+  if (c.value === 'local') {
+    const self = selfDeviceInfo(state.remote, isHub);
+    return self ? self.name : c.name;
+  }
+  return c.name;
+}
+
 function updateAccountPick() {
   const accounts = filterAccounts();
   const b = els.acctPick;
   b.hidden = accounts.length < 2;
   const acc = activeAccount() ? accountOf(activeAccount()) : null;
-  setPick(b, acc ? acc.label : '所有帳戶', acc ? safeColor(acc.color, acc.provider) : null, !!acc);
+  setPick(b, acc ? cleanAccountLabel(acc.label) : '所有帳戶', acc ? safeColor(acc.color, acc.provider) : null, !!acc);
   updateFiltersRow();
 }
 
@@ -648,8 +1041,9 @@ function updateDevicePick() {
   const b = els.devPick;
   b.hidden = r.choices.length === 0;
   const c = r.value ? r.choices.find((x) => x.value === r.value) : null;
+  const label = c ? deviceChoiceLabel(c) : '所有電腦';
   const status = c ? onlineText(c) : '';
-  setPick(b, c ? c.name : '所有電腦', c ? onlineColor(c) : null, !!c, c && status ? c.name + '・' + status : null);
+  setPick(b, label, c ? onlineColor(c) : null, !!c, c && status ? label + '・' + status : (c && c.value === 'local' ? label + '（此機）' : null));
   updateFiltersRow();
 }
 
@@ -683,7 +1077,8 @@ function openAccountFilter(btn, keyboard) {
   const cur = activeAccount();
   const items = [{ label: '所有帳戶', icon: 'list', hint: String(base.length), checked: !cur, onSelect: () => setAccountFilter(null) }];
   for (const a of filterAccounts()) {
-    items.push({ label: a.label, color: safeColor(a.color, a.provider), hint: count(a.id), checked: cur === a.id, title: a.label + '（' + a.provider + '）', onSelect: () => setAccountFilter(a.id) });
+    const lbl = cleanAccountLabel(a.label);
+    items.push({ label: lbl, color: safeColor(a.color, a.provider), hint: count(a.id), checked: cur === a.id, title: lbl + '（' + a.provider + '）', onSelect: () => setAccountFilter(a.id) });
   }
   openMenu(btn, items, { minWidth: Math.max(200, btn.offsetWidth), keyboard, placement: 'top-start' });
 }
@@ -695,8 +1090,10 @@ function openDeviceFilter(btn, keyboard) {
   const items = [{ label: '所有電腦', icon: 'list', hint: String(scopedList('device').length), checked: !r.value, onSelect: () => setDeviceFilter(null) }];
   for (const c of r.choices) {
     const status = onlineText(c);
+    const label = deviceChoiceLabel(c);
+    const desc = c.value === 'local' && label !== c.name ? '此機' : null;
     items.push({
-      label: c.name, hint: String(c.count), checked: r.value === c.value, title: status ? c.name + '・' + status : null,
+      label, desc, hint: String(c.count), checked: r.value === c.value, title: status ? label + '・' + status : (desc ? label + '（此機）' : null),
       color: onlineColor(c), icon: c.value === 'local' ? 'desktop' : null, onSelect: () => setDeviceFilter(c.value),
     });
   }
@@ -833,6 +1230,7 @@ export function renderHistory() {
       els.empty.append(b);
     }
   }
+  renderHistSummary();
   markActive();
 }
 
@@ -842,17 +1240,18 @@ function emptyText(acc) {
   if (isCollaborator()) return '還沒有分享給你的對話：請擁有者在對話的選單選「協作人…」分享給你';
   const v = els.dev.value;
   const c = v ? els.dev.choices.find((x) => x.value === v) : null;
-  const where = !c ? null : v === 'local' ? '這台' : '「' + c.name + '」';
+  const where = !c ? null : '「' + deviceChoiceLabel(c) + '」';
+  const accLabel = acc ? cleanAccountLabel(acc.label) : '';
   const f = els.folder.value ? els.folder.choices.find((x) => x.value === els.folder.value) : null;
   if (f) {
-    // 工作區是從完整清單挑的：清單空了一定還有帳戶或電腦的篩選（「「Claude」在這台的「api」沒有對話」）
+    // 工作區是從完整清單挑的：清單空了一定還有帳戶或電腦的篩選
     const folder = f.value === 'default' ? '預設工作區' : '「' + f.name + '」';
-    const who = acc ? '「' + acc.label + '」' : where ? (v === 'local' ? '這台電腦' : where) : '';
+    const who = acc ? '「' + accLabel + '」' : (where || '');
     return who + '在' + (acc && where ? where + '的' : '') + folder + '沒有對話';
   }
-  if (acc && where) return '「' + acc.label + '」在' + where + '沒有對話';
-  if (acc) return '「' + acc.label + '」還沒有對話';
-  if (where) return where + (v === 'local' ? '還沒有對話' : '沒有對話');
+  if (acc && where) return '「' + accLabel + '」在' + where + '沒有對話';
+  if (acc) return '「' + accLabel + '」還沒有對話';
+  if (where) return where + '還沒有對話';
   return '還沒有對話';
 }
 

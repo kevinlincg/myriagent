@@ -2186,3 +2186,63 @@ textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
 @keyframes fx-ring-streak { 0% { transform: scaleX(.2); opacity: 0; } 30% { opacity: 1; } 100% { transform: scaleX(1.5); opacity: 0; } }
 @keyframes fx-ring-shock { 0% { transform: scale(.94); opacity: .95; } 100% { transform: scale(1.42); opacity: 0; } }
 @keyframes fx-ring-delta { 0% { transform: translate(-50%, 9px); opacity: 0; } 14% { transform: translate(-50%, 0); opacity: 1; } 68% { transform: translate(-50%, -3px); opacity: 1; } 100% { transform: translate(-50%, -14px); opacity: 0; } }
+
+/* ───── 側欄艦隊指揮艙（Holo Spotlight ＋ 艙體能量流光 ＋ 雙層圓環光暈） ───── */
+/* 帳戶卡游標微光跟隨：由 sidebar.js 的 bindHoloSpotlight 更新 --mx / --my，純漸層不觸發重排 */
+.macct::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; opacity: 0;
+  background: radial-gradient(150px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--acc) 22%, transparent), transparent 72%);
+  transition: opacity 220ms ease;
+}
+.macct.holo-hot::before { opacity: 1; }
+:root[data-theme="light"] .macct::before {
+  background: radial-gradient(150px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--acc) 14%, transparent), transparent 72%);
+}
+:root[data-fx="off"] .macct::before { display: none; }
+
+/* 執行中帳戶卡的極淡掃描流光底色與左光條強化光暈 */
+.macct:has(.macct-run:not([hidden])) {
+  border-color: color-mix(in srgb, var(--acc) 40%, transparent);
+  box-shadow: inset 0 0 22px -12px color-mix(in srgb, var(--acc) 55%, transparent);
+}
+.macct:has(.macct-run:not([hidden])) .macct-bar {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--acc) 85%, transparent), 0 0 3px var(--acc);
+}
+
+/* 升級雙層發光圓環：依嚴重度（--gauge）投射柔和環境光暈 */
+.mmeter > .mring {
+  filter: drop-shadow(0 0 2.5px color-mix(in srgb, var(--gauge) 38%, transparent));
+}
+.macct:hover .mmeter > .mring,
+.macct:has(.macct-run:not([hidden])) .mmeter > .mring {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--gauge) 68%, transparent));
+}
+:root[data-theme="light"] .mmeter > .mring { filter: none; }
+
+/* 電腦艙體頂部流動能量光束與呼吸狀態燈 */
+.sb-deck-beam::after {
+  content: ""; position: absolute; top: 0; left: 0; width: 42%; height: 100%; opacity: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--deck-acc) 95%, #fff), transparent);
+  transform: translateX(-110%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-fx="off"]) .sb-deck.is-busy .sb-deck-beam::after {
+    opacity: 1;
+    animation: fx-deck-beam calc(2.4s / var(--fx-tempo, 1)) linear infinite;
+  }
+  :root:not([data-fx="off"]) .sb-deck.is-busy .sb-deck-orb,
+  :root:not([data-fx="off"]) .sb-mpill.is-busy .sb-mpill-orb {
+    animation: fx-orb-pulse calc(1.6s / var(--fx-tempo, 1)) ease-in-out infinite;
+  }
+  :root[data-window="inactive"] .sb-deck.is-busy .sb-deck-beam::after { animation-timing-function: steps(6) !important; }
+  :root[data-window="inactive"] .sb-deck.is-busy .sb-deck-orb,
+  :root[data-window="inactive"] .sb-mpill.is-busy .sb-mpill-orb { animation: none !important; }
+}
+@keyframes fx-deck-beam {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(340%); }
+}
+@keyframes fx-orb-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.38); opacity: .72; }
+}
