@@ -114,6 +114,9 @@ func (r *peerRig) titleB() string {
 
 func TestPeerEndToEnd(t *testing.T) {
 	r := peerSetup(t)
+	if r.sA.statusView()["peer"] != true || r.sB.statusView()["peer"] != true {
+		t.Fatal("支援 peer1 的已連線桌面要回報 sync.peer；hub 操作開關另由 disabled 結果強制")
+	}
 	rename := func(title string) (map[string]any, string) {
 		return r.peer(map[string]any{"cmd": "rename", "conversationId": r.serverB, "title": title})
 	}
@@ -271,5 +274,22 @@ func TestPeerTransportNotSent(t *testing.T) {
 				t.Fatalf("不合協定的合成結果：%v", res)
 			}
 		})
+	}
+}
+
+// 網頁以 sync.peer 決定互控能不能送，必須跟著目前連線的協商結果。
+func TestPeerStatusFollowsConnection(t *testing.T) {
+	s := &syncer{cfg: &syncConfig{}}
+	s.pub.init()
+	for _, tt := range []struct {
+		conn *syncConn
+		want bool
+	}{
+		{nil, false}, {&syncConn{}, false}, {&syncConn{features: map[string]bool{syncproto.FeaturePeer: true}}, true}, {nil, false},
+	} {
+		s.conn = tt.conn
+		if got := s.statusView()["peer"]; got != tt.want {
+			t.Fatalf("peer=%v，要 %v", got, tt.want)
+		}
 	}
 }
