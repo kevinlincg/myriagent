@@ -60,6 +60,7 @@ func (h *Hub) startLoginMethod(a *Account, method string) {
 	a.rt.loginCancel = cancel
 	in := loginInput{acct: *a, cliPath: cli.path, env: accountEnv(a), r: h.ar(), method: method}
 	in.acct.rt = accountRuntime{}
+	in.claudeEmail = h.catalogLoginEmail(a)
 	h.pushAccounts()
 	go h.runLogin(ctx, cancel, a, in)
 }
@@ -72,11 +73,12 @@ func accountEnv(a *Account) []string {
 }
 
 type loginInput struct {
-	acct    Account
-	cliPath string
-	env     []string
-	r       *acctRuntime
-	method  string // 登入方式：空字串＝一般、"deviceCode"＝裝置碼
+	acct        Account
+	cliPath     string
+	env         []string
+	r           *acctRuntime
+	claudeEmail string // 目錄宣告的預期信箱；合格才帶 --email
+	method      string // 登入方式：空字串＝一般、"deviceCode"＝裝置碼
 }
 
 func (h *Hub) runLogin(ctx context.Context, cancel context.CancelFunc, a *Account, in loginInput) {
@@ -105,7 +107,7 @@ func (h *Hub) runLogin(ctx context.Context, cancel context.CancelFunc, a *Accoun
 			defer func() { <-in.r.loginGate }()
 			switch a.Provider {
 			case "Claude":
-				ok, err = h.loginConsole(ctx, a, in, []string{"auth", "login", "--claudeai"}, "Claude 登入",
+				ok, err = h.loginConsole(ctx, a, in, catalogClaudeLoginArgs(in.claudeEmail), "Claude 登入",
 					"已開啟登入視窗，請在瀏覽器完成 Claude 登入，完成後視窗會自動關閉…", progress)
 			case "Codex":
 				if in.method == deviceCodeMethod {

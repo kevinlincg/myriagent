@@ -69,17 +69,22 @@ func syncPublishPolicy(h *Hub, c *Conv) (send, metaOnly bool) {
 	return send, metaOnly
 }
 
-// syncLogicalIDOf：這台的某個本機帳戶在伺服器上的邏輯帳戶 id。現在是由（電腦 id，本機帳戶 id）推得；之後帳戶連結做好後只改這裡
+// syncLogicalIDOf：這台的某個本機帳戶在伺服器上的邏輯帳戶 id：帳戶目錄裡有連結取它的邏輯帳戶，沒有取推得的 id（sync_catalog.go）
 func syncLogicalIDOf(s *syncer, localAccountID string) string {
 	if s == nil {
 		return ""
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.cfg == nil {
+		s.mu.Unlock()
 		return ""
 	}
-	return syncproto.LogicalAccountID(s.cfg.DeviceID, localAccountID)
+	dev := s.cfg.DeviceID
+	s.mu.Unlock()
+	if id := catalogLogicalOf(s, dev, localAccountID); id != "" {
+		return id
+	}
+	return syncproto.LogicalAccountID(dev, localAccountID)
 }
 
 // ---- 對話刪除與指令攔截 ----

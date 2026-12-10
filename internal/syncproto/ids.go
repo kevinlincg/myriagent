@@ -135,11 +135,15 @@ var deviceIDRe = regexp.MustCompile(`^d_[0-9A-HJKMNP-TV-Z]{26}$`)
 // IsDeviceID 檢查裝置 id 的形狀
 func IsDeviceID(s string) bool { return deviceIDRe.MatchString(s) }
 
-// LogicalAccountID：伺服器上的邏輯帳戶 id（la_＋26 字）。Go 版一台電腦的一個本機帳戶就是一個邏輯帳戶，由兩者的 id 推得
+// LogicalAccountID：由（電腦 id，本機帳戶 id）推得的邏輯帳戶 id（la_＋26 字）。帳戶目錄（W2-LA）之前一台電腦的一個本機帳戶就是一個邏輯帳戶；
+// 目錄之後它是「還沒進目錄的本機帳戶」在瀏覽器上的 id，也是這個本機帳戶第一次建立邏輯帳戶時沿用的 id（伺服器上既有對話的 accountId 不變）
 func LogicalAccountID(deviceID, localAccountID string) string {
 	sum := sha256.Sum256([]byte("myriagent-account-v1\n" + deviceID + "\n" + localAccountID))
 	return "la_" + CrockfordEncode(sum[:16])
 }
+
+// NewLogicalAccountID：新的邏輯帳戶 id（la_＋26 字亂數；推得的 id 已被用掉時）
+func NewLogicalAccountID() string { return "la_" + randomCrockford(16) }
 
 var logicalRe = regexp.MustCompile(`^la_[0-9A-HJKMNP-TV-Z]{26}$`)
 

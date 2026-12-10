@@ -71,3 +71,9 @@ Claude 因額度中斷後，從本機 session 與 worktree 接續，保留所有
 | 6 | Hub 伺服器（`myriagent hub`）＋ agent 的同步：配對、對話同步、網頁版、遠端操作、協作人、發佈；Linux systemd／macOS launchd 安裝 | MyriagentHub/、Sync/、Myriagent.Protocol/ | A ✅（配對、對話同步、網頁版即時檢視、遠端送出／核准／停止、安裝）；B（媒體、協作人、發佈、電腦狀態、排程與 token）未做 |
 | 7 | Mac 視窗程式（Swift＋WKWebView）、開機自動啟動、打包簽章公證、自我更新 | UI/、Update/、Myriagent.Mac/ | 進行中 |
 | 8 | 遠端桌面、遠端執行（`myriagent remote`）、Desk（鎖定畫面支援） | RemoteDesk/、RemoteExec/、MyriagentDeskService/ | 等 6 |
+
+## 第二波：邏輯帳戶與共享用量
+
+W2-LA 已補上帳戶目錄、身分比對、在這台登入的宣告與共享用量。原有推得的 `la_` 識別碼保留為第一個連結的邏輯帳戶；同身分的其他電腦加入它。每個邏輯帳戶由一台電腦查官方用量，其餘重用；查詢者離線後重派，電腦與 hub 斷線五分鐘後恢復本機查詢。宣告和已確認的組織身分只存 `sync/account-links.json`，不存憑證。
+
+同步擴充可用 `syncLogicalIDOf(s, localAccountID)`；hub 可用 `g.logicalOf(deviceID, localAccountID)` 與 `g.localAccountOn(logicalAccountID, deviceID)`。只在其他電腦登入的帳戶顯示為 `remoteOnly`，不再回送到 hub 的本機帳戶 State。

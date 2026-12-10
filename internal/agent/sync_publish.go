@@ -251,7 +251,7 @@ func (s *syncer) sendList(ctx context.Context, conn *syncConn, force bool) error
 
 func (s *syncer) sendState(ctx context.Context, conn *syncConn, force bool) error {
 	s.h.mu.Lock()
-	views := s.h.accountViews()
+	views := s.h.baseAccountViews()
 	cli := s.h.cliViews()
 	s.h.mu.Unlock()
 	st := syncproto.DeviceState{Accounts: []json.RawMessage{}, Cli: map[string]json.RawMessage{}}
