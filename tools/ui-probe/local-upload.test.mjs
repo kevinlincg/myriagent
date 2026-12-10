@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const bridge = readFileSync(new URL('../../internal/agent/bridge.js', import.meta.url), 'utf8');
+const transport = readFileSync(new URL('../../web/transport.js', import.meta.url), 'utf8');
+
+function localBridge(fetchImpl) {
+  const sockets = [];
+  class Socket {
+    constructor(url) { this.url = url; this.sent = []; this.readyState = 0; sockets.push(this); }
+    send(value) { this.sent.push(JSON.parse(value)); }
+  }
+  const sandbox = {
+    window: {}, location: { protocol: 'http:', host: '127.0.0.1:43210', reload() {} },
+    WebSocket: Socket, FormData, Blob, File, fetch: fetchImpl, console,
+    setTimeout() {},
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(bridge, sandbox, { filename: 'bridge.js' });
+  vm.runInContext(transport.replace(/^export /gm, '') + '\nthis.transportAPI = { postWithFiles, post };', sandbox, { filename: 'transport.js' });
+  return { sandbox, socket: sockets[0], api: sandbox.transportAPI, webview: sandbox.window.chrome.webview };
+}
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test('本機 File 透過目前檢視的 HTTP 上傳橋接，不需要作業系統檔案路徑', async () => {
+  const calls = [];
+  const { api, socket, webview } = localBridge(async (url, init) => { calls.push({ url, init }); return { ok: true, json: async () => ({ accepted: 2 }) }; });
+  assert.equal(typeof webview.postMessageWithAdditionalObjects, 'function');
+  assert.equal(webview.localFileUploads, true);
+  const image = new File([Uint8Array.of(137, 80, 78, 71)], '截圖.png', { type: 'image/png' });
+  const text = new File(['report'], 'report.txt', { type: 'text/plain' });
+  const message = { cmd: 'addFiles', conversationId: 'conversation-1' };
+  assert.equal(api.postWithFiles(message, [image]), false, '尚未建立檢視不能上傳');
+  socket.readyState = 1; socket.onopen();
+  assert.equal(api.postWithFiles(message, [image]), false, '尚未取得檢視權杖不能上傳');
+  socket.onmessage({ data: JSON.stringify({ type: 'localBridge', uploadToken: 'test-view-token' }) });
+  assert.equal(api.postWithFiles(message, [image, text]), true);
+  await tick();
+  assert.equal(calls.length, 1);
+  const { url, init } = calls[0];
+  assert.equal(url, '/local-upload');
+  assert.equal(init.method, 'POST');
+  assert.equal(init.credentials, 'same-origin');
+  assert.equal(init.headers['X-Myriagent-Upload'], 'test-view-token');
+  assert.deepEqual(JSON.parse(init.body.get('command')), { cmd: 'addFiles', conversationId: 'conversation-1', fileCount: 2 });
+  const files = init.body.getAll('files');
+  assert.deepEqual(files.map((f) => f.name), ['截圖.png', 'report.txt']);
+  assert.deepEqual(new Uint8Array(await files[0].arrayBuffer()), new Uint8Array(await image.arrayBuffer()));
+  assert.equal(await files[1].text(), 'report');
+  assert.equal(socket.sent.length, 0, 'HTTP 已接管，不能再送沒有路徑的 addFiles');
+  assert.equal(api.postWithFiles({ cmd: 'peerUpload', uploadId: 'one' }, [image]), false, '其他命令保留原本 fallback');
+  assert.equal(calls.length, 1);
+  socket.onclose();
+  assert.equal(api.postWithFiles(message, [image]), false, '斷線後不能沿用舊權杖');
+});
+
+test('本機上傳 HTTP 拒絕時回報原檢視，不讓失敗靜默消失', async () => {
+  const { api, socket, webview } = localBridge(async () => ({ ok: false, json: async () => ({ error: '每則訊息最多附 20 個檔案' }) }));
+  const messages = [];
+  webview.addEventListener('message', (e) => messages.push(e.data));
+  socket.readyState = 1; socket.onopen();
+  socket.onmessage({ data: JSON.stringify({ type: 'localBridge', uploadToken: 'test-view-token' }) });
+  assert.equal(messages.length, 0, '內部能力訊息不交給產品介面');
+  assert.equal(api.postWithFiles({ cmd: 'addFiles', conversationId: 'one' }, [new File(['x'], 'x.txt')]), true);
+  await tick(); await tick();
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].type, 'toast');
+  assert.equal(messages[0].level, 'error');
+  assert.match(messages[0].text, /每則訊息最多附 20 個檔案/);
+});
+
+
+test('HTTP 尚未開始接收時就擋住同對話送出，並讓輸入框保留文字', async () => {
+  let finish;
+  const { api, socket, webview } = localBridge(() => new Promise((resolve) => { finish = resolve; }));
+  const messages = [];
+  webview.addEventListener('message', (e) => messages.push(e.data));
+  socket.readyState = 1; socket.onopen();
+  socket.onmessage({ data: JSON.stringify({ type: 'localBridge', uploadToken: 'test-view-token' }) });
+  assert.equal(api.postWithFiles({ cmd: 'addFiles', conversationId: 'one' }, [new File(['x'], 'x.txt')]), true);
+  assert.equal(api.post({ cmd: 'send', conversationId: 'one', text: '連同圖片送出' }), null, '同步回 null，既有 dispatch 不清掉文字');
+  assert.equal(socket.sent.length, 0);
+  assert.match(messages[0].text, /附件還在上傳中/);
+  api.post({ cmd: 'send', conversationId: 'other', text: '其他對話' });
+  assert.equal(socket.sent.length, 1);
+  await tick();
+  finish({ ok: true, json: async () => ({ accepted: 1 }) });
+  await tick(); await tick();
+  api.post({ cmd: 'send', conversationId: 'one', text: '連同圖片送出' });
+  assert.equal(socket.sent.length, 2);
+  assert.equal(socket.sent[1].conversationId, 'one');
+});
