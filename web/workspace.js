@@ -3,7 +3,7 @@
 import { h, iconButton, debounce, reconcile, setAcc, safeColor, replayClass, setHidden } from './util.js';
 import { icon } from './icons.js';
 import { post, state, accountOf, summaryOf, emit, on as onEvent, isHub, isCollaborator } from './store.js';
-import { spinner } from './ui.js';
+import { spinner, openMenu, toast } from './ui.js';
 import { ConvView } from './conversation.js';
 import { moveInputHistory } from './composer.js';
 import { keepOnRestore, awaitsList, isDraftId, draftCarryOver, layoutDeviceFields, backgroundWaiting, openPlan } from './liverules.js';
@@ -13,6 +13,7 @@ import { markRead } from './readmark.js';
 import { tabDragHold, dropIndexAt, insertMarkX, EXTERNAL_DRAG_MS, sideTabsOn, clampSideWidth, SIDE_TABS_MIN, SIDE_TABS_MAX } from './tabdragrules.js';
 import { shareBadge } from './collabrules.js';
 import { zoomPlan } from './panezoomrules.js';
+import { autoAccountSupported, autoAccountProviders, autoAccountNewTitle } from './autoaccountrules.js';
 
 const MAX_PANES = 12;
 const TAB_MIME = 'application/x-myriagent-tab';
@@ -192,7 +193,7 @@ function newPaneId() {
 function createPane(id) {
   const p = { id, tabs: [], active: null, mru: [], insAt: -1, dragGeo: null, tabsSide: 'top', tabsWidth: null, width: 0 };
   p.tabsEl = h('div', { class: 'tabs', role: 'tablist', 'aria-label': '分頁' });
-  p.newBtn = iconButton('plus', '在這個窗格開新對話（Ctrl+N）', () => newConversation(currentAccountOf(p), p.id));
+  p.newBtn = iconButton('plus', autoAccountNewTitle(localAutoAccounts(), null), () => newAutoConversation(null, p.id));
   p.newBtn.classList.add('owner-only'); // 多人協作：協作人不能開新對話
   p.splitBtn = iconButton('split', '分割窗格（Ctrl+\\）', () => splitPane(p.id));
   p.closeBtn = iconButton('x', '關閉窗格', () => closePane(p.id));
@@ -206,7 +207,7 @@ function createPane(id) {
   p.emptyEl = h('div', { class: 'pane-empty', hidden: true },
     h('div', { class: 'pane-empty-title', text: '這個窗格沒有開著的對話' }),
     h('div', { class: 'pane-empty-sub', text: isCollaborator() ? '從左側選一個分享給你的對話。' : '從左側歷史選一個對話，或開始新的對話。' }),
-    h('button', { type: 'button', class: 'btn acc owner-only', text: '新對話', onClick: () => newConversation(null, p.id) }));
+    h('button', { type: 'button', class: 'btn acc owner-only', text: localAutoAccounts() ? '自動開新對話' : '新對話', onClick: (e) => localAutoAccounts() ? chooseAutoConversation(e.currentTarget, p.id) : newConversation(null, p.id) }));
   p.body = h('div', { class: 'pane-body' }, p.emptyEl);
   p.el = h('section', { class: 'pane', dataset: { pane: id } }, p.strip, p.body);
   p.el.addEventListener('pointerdown', () => focusPane(p.id), true);
@@ -409,7 +410,9 @@ export function splitPane(fromId) {
   // 第十三批：分割出來的新窗格淡入、從小一點放大到定位（fx.css 的 .pane.fx-pane-in，只動 transform／opacity、播一次）
   replayClass(p.el, 'fx-pane-in', 360);
   focusPane(p.id);
-  newConversation(currentAccountOf(from), p.id);
+  const cv = from && from.active && convs.get(from.active);
+  if (cv && cv.header && (cv.header.replica || cv.header.deviceId)) newConversation(currentAccountOf(from), p.id);
+  else newAutoConversation(cv && cv.header && cv.header.provider, p.id);
   scheduleLayout();
 }
 
@@ -443,6 +446,7 @@ function currentAccountOf(p) {
 
 // ───── 分頁 ─────
 function renderTabs(p) {
+  updateNewButton(p);
   // 開新分頁（或從別的窗格拖過來）：新的那幾個分頁往上滑進來（fx.css 的 .tab.fx-tab-in）；窗格第一次畫、還原版面時不播
   const had = p.tabsEl.childElementCount;
   const fresh = [];
@@ -596,6 +600,7 @@ export function refreshTabs() { for (const p of panes) renderTabs(p); }
 export function refreshTab(id) {
   const p = paneOf(id);
   if (!p) return;
+  updateNewButton(p);
   const el = Array.from(p.tabsEl.children).find((t) => t.dataset.key === id);
   if (el) updateTab(el, id, p);
 }
@@ -690,6 +695,53 @@ export function newConversation(accountId, paneId, deviceId, preferDeviceId) {
     return;
   }
   openNew(accountId, paneId, deviceId);
+}
+
+function localAutoAccounts() {
+  return autoAccountSupported(isHub, window.chrome?.webview?.localFileUploads);
+}
+
+// 本機沒有分頁時留空窗格，讓使用者選代理；不在初始化時偷用上次帳戶或強彈選單。
+function openInitialConversation(paneId) {
+  if (!localAutoAccounts()) newConversation(null, paneId);
+}
+
+function updateNewButton(p) {
+  const cv = p.active && convs.get(p.active);
+  const title = autoAccountNewTitle(localAutoAccounts(), cv && cv.header);
+  if (p.newBtn.title !== title) { p.newBtn.title = title; p.newBtn.setAttribute('aria-label', title); }
+}
+
+/** 明確的自動入口只選代理種類，不要求先選一個帳戶。 */
+export function chooseAutoConversation(anchor, paneId) {
+  if (isCollaborator()) return;
+  if (!localAutoAccounts()) { newConversation(null, paneId); return; }
+  const choices = autoAccountProviders(state.accounts, state.providers);
+  if (!choices.length) { toast('沒有已登入的本機帳戶，請先新增或登入帳戶', 'error'); return; }
+  const p = paneById(paneId) || focusedPane();
+  const target = anchor || (p && p.newBtn) || root;
+  openMenu(target, choices.map((provider) => ({
+    label: provider.name + '：自動挑帳戶',
+    desc: '依此代理的預設模型，挑選可用的同種帳戶',
+    onSelect: () => newAutoConversation(provider.key, paneId),
+  })), { minWidth: 260, placement: 'bottom-start', keyboard: true });
+}
+
+/** 一般新對話沿用代理種類，自動挑帳戶；帳戶卡的指定開啟仍走 newConversation。 */
+export function newAutoConversation(provider, paneId) {
+  if (isCollaborator()) return;
+  const p = paneById(paneId) || focusedPane();
+  const cv = p && p.active && convs.get(p.active);
+  const hd = cv && cv.header;
+  if (!localAutoAccounts() || (!provider && hd && (hd.replica || hd.deviceId))) {
+    newConversation(hd && hd.accountId, paneId);
+    return;
+  }
+  const key = provider || (hd && hd.provider);
+  if (!key) { chooseAutoConversation(p && p.newBtn, paneId); return; }
+  if (state.view !== 'chat') emit('want-view', 'chat');
+  const target = p || addPane();
+  post({ cmd: 'newConversation', autoAccount: true, provider: key, paneId: target.id });
 }
 
 /**
@@ -1266,7 +1318,7 @@ export function restore(layout, restoredDrafts, opts = {}) {
     renderTabs(p);
     if (p.active) activateTab(p.id, p.active, false);
   }
-  if (!seen.size && opts.autoNew !== false) newConversation(null, panes[0].id);
+  if (!seen.size && opts.autoNew !== false) openInitialConversation(panes[0].id);
   focusedId = layout && paneById(layout.focusedPane) ? layout.focusedPane : panes[0].id;
   renderPanes();
   emit('active-changed');
@@ -1325,7 +1377,7 @@ export function settleAwaiting(replicasPending) {
       closeTab(id, { notify: false });
     }
   }
-  if (replicasPending !== true && state.mode !== 'popout' && !panes.some((p) => p.tabs.length)) newConversation(null, panes[0].id);
+  if (replicasPending !== true && state.mode !== 'popout' && !panes.some((p) => p.tabs.length)) openInitialConversation(panes[0].id);
   refreshTabs();
 }
 
@@ -1575,7 +1627,7 @@ function detachTab(p, id) {
 
 export const api = {
   registerDock, setDock, dockedConv, releaseDock, dockExpecting, expectDock,
-  openConversation, flashConversation, newConversation, openHealthFix, openScheduleAgent, closeTab, activateTab, focusPane, splitPane, closePane, moveTab, cycleTab, closeActiveTab,
+  openConversation, flashConversation, newConversation, newAutoConversation, chooseAutoConversation, openHealthFix, openScheduleAgent, closeTab, activateTab, focusPane, splitPane, closePane, moveTab, cycleTab, closeActiveTab,
   notePendingSwitch, activeConversationId, openConversationIds, refreshTab, getConv, paneCount: () => panes.length,
   switchDraftDevice, scheduleLayout, forkConversation, retryOpen, awaitsList: awaitsListNow,
 };

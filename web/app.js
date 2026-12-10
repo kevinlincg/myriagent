@@ -972,8 +972,7 @@ document.addEventListener('keydown', (e) => {
   } else if (k === 'n' && !e.shiftKey) {
     e.preventDefault();
     if (!popout && !(isHub && !state.ready)) { // 瀏覽器版：第一則 init 之前沒有帳戶與電腦可選
-      const cv = ws.getConv(ws.activeConversationId());
-      ws.newConversation(cv && cv.header ? cv.header.accountId : null);
+      ws.newAutoConversation();
     }
   } else if (k === 'w' && !e.shiftKey) {
     e.preventDefault();
