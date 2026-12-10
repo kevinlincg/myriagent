@@ -3,6 +3,8 @@ package agent
 // 網頁 ↔ 宿主訊息的資料形狀（docs/web-protocol.md 第三節）。欄位名稱照協定（camelCase）；
 // 選用的欄位以 omitempty 省略（網頁把沒有欄位與 null 視為相同）。
 
+import "encoding/json"
+
 type Option struct {
 	Value       string   `json:"value"`
 	Label       string   `json:"label"`
@@ -70,6 +72,11 @@ type AccountView struct {
 	Usage               *Usage   `json:"usage"`
 	Sessions            Sessions `json:"sessions"`
 	Programs            any      `json:"programs,omitempty"` // 有背景程式的對話（sessions.programs > 0 才帶；bgprograms.go）
+	// 帳戶目錄（配對後才有；sync_catalog.go）：logicalId 與 otherSessions 沒連結時是 null
+	LogicalID     json.RawMessage `json:"logicalId,omitempty"`
+	RemoteOnly    *bool           `json:"remoteOnly,omitempty"`
+	Devices       json.RawMessage `json:"devices,omitempty"`
+	OtherSessions json.RawMessage `json:"otherSessions,omitempty"`
 }
 
 type ProviderView struct {
