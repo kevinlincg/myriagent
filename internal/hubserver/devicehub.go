@@ -444,6 +444,9 @@ func (g *gateway) convSync(deviceID string, m *syncproto.ConvSync) error {
 	if c = g.convs[sid]; c == nil {
 		return nil
 	}
+	for _, hook := range convItemHooks {
+		hook(g, deviceID, sid, m)
+	}
 	metaChanged := len(m.Header) > 0 || len(m.Composer) > 0
 	if len(m.Header) > 0 {
 		c.header = append(json.RawMessage{}, m.Header...)

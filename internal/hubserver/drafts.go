@@ -33,6 +33,9 @@ type tombstone struct {
 	at                  time.Time
 }
 
+// draftCreateHooks：草稿第一次送出、組好 conversationCreate 之後（形狀檢查之前）依序呼叫，可以補欄位；回 code＝拒絕這次送出（持有 g.mu）
+var draftCreateHooks []func(g *gateway, d *draft, cmd map[string]any) (code, msg string)
+
 func isDraftID(id string) bool { return len(id) == 27 && id[0] == 'd' && syncproto.IsULID(id[1:]) }
 
 func (g *gateway) newDraft(bc *browserConn, accountID string, paneID any, deviceID string) cmdResult {
@@ -252,6 +255,13 @@ func (g *gateway) draftSend(bc *browserConn, browserCID string, d *draft, text s
 	}
 	if text != "" {
 		cmd["text"] = text
+	}
+	for _, f := range draftCreateHooks {
+		if code, msg := f(g, d, cmd); code != "" {
+			g.resultTo(bc, browserCID, "rejected", code, msg, nil)
+			bc.send(map[string]any{"type": "sendRejected", "conversationId": d.id, "text": text})
+			return cmdResult{Accepted: true}
+		}
 	}
 	if err := syncproto.CheckShape(cmd); err != nil {
 		return cmdResult{Error: "invalid"}

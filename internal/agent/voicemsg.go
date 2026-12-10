@@ -16,8 +16,8 @@ import (
 // 錄音以一般附件匯入（attImportBytes），辨識失敗時放進輸入區的附件（可以直接送出讓代理自己處理，或移除後再錄一次）；
 // 辨識成功時連同輸入區原本的附件一起送出（送出被拒、輸入區顯示「正在辨識語音…」：辨識中不能送出）；沒聽到說話的內容：刪掉錄音、提示再錄一次。
 //
-// 還沒做（相依其他部分）：
-//   - 〔遠端〕的 voiceMessage {uploads}（瀏覽器版、其他電腦的桌面）要等 hub 同步的遠端指令與 addUploaded 的上傳下載（sync_remote.go）接上。
+// 〔遠端〕的 voiceMessage {uploads}（瀏覽器版）由同步的遠端執行者處理（sync_uploads.go：照 addUploaded 下載錄音，再走這裡的辨識與送出）；
+// 本機網頁帶 uploads 的（其他電腦的桌面替另一台錄音）還沒做。
 
 // 各中樞的辨識器（第一次用到時建立；測試以 setVoiceTranscriber 換成假的）
 var hubVoiceTranscribers sync.Map // *Hub → voiceTranscriber
@@ -131,6 +131,9 @@ func (h *Hub) voiceTranscribeAndSend(v *View, c *Conv, transcriber voiceTranscri
 		// 錄音放進輸入區的附件：可以直接送出讓代理自己處理，或移除後再錄一次
 		st := c.attState()
 		st.pending = append(st.pending, att)
+		if v != nil && v.mode == "remote" {
+			st.uploadAttachments["voice:"+att.ID] = att.ID
+		}
 		c.dirtyComp = true
 		h.postVoiceComposer(c)
 		h.toastLevel(v, failure+"。錄音已放進輸入區的附件：可以直接送出讓代理自己處理，或移除後再錄一次", "error")
@@ -143,12 +146,12 @@ func (h *Hub) voiceTranscribeAndSend(v *View, c *Conv, transcriber voiceTranscri
 		return
 	}
 	att.DurationSeconds = tr.Seconds
-	h.finishVoiceMessage(c, att, text, tr.Seconds)
+	h.finishVoiceMessage(c, att, text, tr.Seconds, v != nil && v.mode == "remote")
 }
 
 // finishVoiceMessage：辨識有內容，當成一則訊息送出（同 send：草稿變正式對話、執行中排進佇列）：錄音加進輸入區的附件，
 // 和原本輸入區的附件一起帶出去；畫面上是「語音訊息（0:12）」，給代理的是逐字稿與說明（錄音路徑由附件說明帶）。呼叫時持有 h.mu
-func (h *Hub) finishVoiceMessage(c *Conv, att *attachment, text string, seconds float64) {
+func (h *Hub) finishVoiceMessage(c *Conv, att *attachment, text string, seconds float64, remote ...bool) {
 	display := voiceDisplayText(seconds)
 	agentText := voiceAgentText(text, seconds)
 	st := c.attState()
@@ -160,7 +163,12 @@ func (h *Hub) finishVoiceMessage(c *Conv, att *attachment, text string, seconds 
 		h.settings.LastAccount = c.Meta.AccountID
 		h.saveSettings()
 	}
-	atts := c.takePendingAttachments()
+	var view *View
+	if len(remote) > 0 && remote[0] {
+		st.uploadAttachments["voice:"+att.ID] = att.ID
+		view = remoteDiscardView()
+	}
+	atts := c.takeAttachmentsFor(view)
 	if c.running {
 		// 執行中：排進佇列（佇列顯示「語音訊息（0:12）（附 N 個檔案）」，錄音附件跟著這則走）
 		c.queue = append(c.queue, QueuedMessage{ID: newID("q"), Text: agentText, atts: atts, display: display})
