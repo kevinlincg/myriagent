@@ -17,11 +17,18 @@ func (h *Hub) handle(v *View, msg map[string]any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	defer h.kick()
-	if v.closed || interceptCommand(h, v, msg) {
+	if h.closing || v.closed || interceptCommand(h, v, msg) {
 		return
 	}
 	id := str(msg, "conversationId")
 	c := h.convs[id]
+	if c != nil && contextHandoffActive(c) {
+		switch cmd {
+		case "setAccount", "setOption", "setFolder", "resetFolder", "rewind", "forkConversation":
+			h.toastLevel(v, "正在交接完整上下文，請稍候再變更對話設定", "error")
+			return
+		}
+	}
 	switch cmd {
 	case "ready":
 		v.mode = orDefault(str(msg, "mode"), "main")
@@ -128,7 +135,7 @@ func (h *Hub) handle(v *View, msg map[string]any) {
 		}
 	case "setAccount":
 		if c != nil {
-			h.setAccount(v, c, str(msg, "accountId"))
+			h.setAccount(v, c, str(msg, "accountId"), str(msg, "when"))
 		}
 	case "setFolder":
 		if c != nil {
@@ -292,6 +299,15 @@ func (h *Hub) sendWithMode(v *View, c *Conv, text, mode string) {
 		h.rejectSend(v, c, text, "不明的送出方式，請重新選擇")
 		return
 	}
+	if contextHandoffActive(c) || contextSwitchWaiting(c) {
+		if mode == "steer" || c.sendBlockedByImport() || strings.TrimSpace(text) == "/clear" {
+			h.rejectSend(v, c, text, "正在交接或等待背景工作完成後換帳戶，請稍候再送出")
+		} else if strings.TrimSpace(text) != "" || c.hasAttachmentsFor(v) {
+			c.queue = append(c.queue, QueuedMessage{ID: newID("q"), Text: text, atts: c.takeAttachmentsFor(v)})
+			c.dirtyComp = true
+		}
+		return
+	}
 	if mode == "steer" {
 		h.sendExplicitSteer(v, c, text)
 		return
@@ -353,6 +369,21 @@ func (h *Hub) clearConversation(v *View, c *Conv) {
 		h.toast(v, "執行中不能清除，請先停止")
 		return
 	}
+	if err := h.removeConversationHandoff(c); err != nil {
+		h.toastLevel(v, "無法清除舊交接資料："+err.Error(), "error")
+		return
+	}
+	if err := os.Remove(contextHandoffPath(h, c)); err != nil && !os.IsNotExist(err) {
+		// 清除未成功就保留交接標記，並盡量還原可讀的包，不能裸送下一則訊息。
+		_, rebuildErr := h.buildConversationHandoff(c)
+		message := "無法清除交接狀態：" + err.Error()
+		if rebuildErr != nil {
+			message += "；完整交接資料亦無法重建：" + rebuildErr.Error()
+		}
+		h.toastLevel(v, message, "error")
+		return
+	}
+	requestedContextSwitches.Delete(c)
 	h.restartSession(c)
 	c.Meta.SessionID = ""
 	c.Meta.SessionStarted = false
@@ -420,17 +451,12 @@ func (h *Hub) setOption(v *View, c *Conv, key, value string) {
 	c.changed()
 }
 
-func (h *Hub) setAccount(v *View, c *Conv, accountID string) {
-	a := h.account(accountID)
-	if a == nil || a.ID == c.Meta.AccountID {
-		return
+func (h *Hub) setAccount(v *View, c *Conv, accountID string, when ...string) {
+	timing := ""
+	if len(when) > 0 {
+		timing = when[0]
 	}
-	if !c.Meta.IsDraft {
-		h.toast(v, "已經開始的對話還不能換帳戶（之後的版本補上）")
-		return
-	}
-	c.Meta.AccountID, c.Meta.Provider = a.ID, a.Provider
-	h.sendTo(v, h.conversationMsg(c, nil))
+	h.requestContextAccountSwitch(v, c, accountID, timing)
 }
 
 func (h *Hub) setFolder(v *View, c *Conv, path string) {

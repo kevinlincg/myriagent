@@ -360,6 +360,15 @@ func handoffResult(dir string, archive handoffArchive) *conversationHandoff {
 			break
 		}
 	}
+	if archive.State.Goal == "" {
+		for i := len(archive.Items) - 1; i >= 0; i-- {
+			if item := archive.Items[i]; item != nil && item.NoticeKind == "handoffGoal" {
+				fmt.Fprintf(&b, "最近交接前的目標（歷史引用，未自動啟用新 CLI 的 /goal）：%q；完整原文在交接檔。\n", handoffExcerpt(item.Text, 400))
+				break
+			}
+		}
+	}
+	b.WriteString("輸入區尚未送出的 PendingFiles 只供還原狀態，未經使用者送出不得自行讀取或處理；已送出項目的附件參照才是歷史內容。\n")
 	fmt.Fprintf(&b, "另有 %d 則尚未送出的排隊訊息；此包只列識別與附件數，佇列由中樞另行依序送出，不是目前的新任務，請勿自行執行或補送。\n", archive.State.QueueCount)
 	b.WriteString("請保留尚未完成的原任務，查閱必要工具結果與計畫後接續；不要只根據這段短索引猜測前情。交接索引結束。）\n\n")
 	result.Prompt = b.String()

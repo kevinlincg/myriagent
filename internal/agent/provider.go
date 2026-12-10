@@ -48,6 +48,16 @@ func (h *Hub) startTurnWith(c *Conv, text string, atts []*attachment) {
 
 // startTurnShown：同 startTurnWith；shown＝畫面上使用者那則顯示的文字（語音訊息：「語音訊息（0:12）」），給代理的是 text
 func (h *Hub) startTurnShown(c *Conv, text, shown string, atts []*attachment) {
+	if h.closing {
+		return
+	}
+	if contextHandoffActive(c) || contextSwitchWaiting(c) {
+		if strings.TrimSpace(text) != "" || len(atts) > 0 {
+			c.queue = append(c.queue, QueuedMessage{ID: newID("q"), Text: text, display: shown, atts: atts})
+			c.dirtyComp = true
+		}
+		return
+	}
 	p := h.provider(c)
 	if p == nil {
 		c.errorItem(fmt.Sprintf("這一版還不支援 %s 的對話", c.Meta.Provider))
@@ -55,6 +65,7 @@ func (h *Hub) startTurnShown(c *Conv, text, shown string, atts []*attachment) {
 		return
 	}
 	user := c.addItem("User")
+	c.turnStartIndex, c.turnBounded = len(c.Items)-1, true
 	user.Text = shown
 	user.HTML = renderUserText(shown)
 	if len(atts) > 0 {
@@ -81,7 +92,14 @@ func (h *Hub) startTurnShown(c *Conv, text, shown string, atts []*attachment) {
 		sendText = strings.TrimLeft(text+attBuildNote(atts, true), "\n")
 		images = attModelImages(atts)
 	}
-	if err := p.Send(h, c, h.withForkRecap(c, sendText), images); err != nil {
+	sendText, contextErr := h.withConversationHandoff(c, h.withForkRecap(c, sendText))
+	if contextErr != nil {
+		c.running, c.status = false, ""
+		c.errorItem(contextErr.Error())
+		h.kick()
+		return
+	}
+	if err := p.Send(h, c, sendText, images); err != nil {
 		c.running = false
 		c.status = ""
 		c.errorItem("沒辦法開始這一輪：" + err.Error())
@@ -92,6 +110,7 @@ func (h *Hub) startTurnShown(c *Conv, text, shown string, atts []*attachment) {
 // endTurn 是各家在一輪結束時呼叫的共用收尾：清掉串流狀態、標未讀、接著送佇列
 func (h *Hub) endTurn(c *Conv) {
 	outcome := turnOutcome(c)
+	h.completeContextHandoffTurn(c, outcome)
 	c.running, c.stopping = false, false
 	c.status = ""
 	c.Meta.UpdatedAt = nowMs()
@@ -105,7 +124,7 @@ func (h *Hub) endTurn(c *Conv) {
 	h.fireConvEvent(convTurnEnded, nil, c)
 	// 各功能的一輪結束（turnhooks.go）：在接著送佇列之前
 	h.runTurnEndHooks(c, outcome)
-	if len(c.queue) > 0 && !c.running {
+	if len(c.queue) > 0 && !c.running && !contextSwitchWaiting(c) {
 		next := c.queue[0]
 		c.queue = c.queue[1:]
 		c.dirtyComp = true

@@ -350,9 +350,13 @@ func (h *Hub) acpPrepare(convID string, p *acpProc, ctx context.Context, text st
 			}
 		}
 		if lost {
-			if r := historyRecap(c); r != "" {
-				parts = append(parts, r)
+			archive, archiveErr := h.buildConversationHandoff(c)
+			if archiveErr != nil {
+				c.errorItem("無法保存完整交接資料，已停止送出：" + archiveErr.Error())
+				h.endTurn(c)
+				return
 			}
+			parts = append(parts, archive.Prompt)
 		}
 		wd := c.workDir(h)
 		if !created && p.lastWD != "" && p.lastWD != wd {
@@ -457,7 +461,7 @@ func (h *Hub) acpEnsureSession(convID string, p *acpProc, ctx context.Context) (
 		if e.Code == -32601 {
 			notices = append(notices, providerExecutables[fl.key()]+" 不接受已宣告的恢復方法，已改開新對話並交接已保存的內容")
 		} else {
-			notices = append(notices, providerExecutables[fl.key()]+" 找不到這個對話先前的紀錄，已改開新對話並附上前文節錄")
+			notices = append(notices, providerExecutables[fl.key()]+" 無法恢復原生對話，改由完整交接資料接手")
 		}
 	}
 	if known != "" && restoreMethod == "" {

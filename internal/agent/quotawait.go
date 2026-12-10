@@ -124,7 +124,14 @@ func (h *Hub) renderQuotaWait(c *Conv) any {
 // tickQuotaWait（維護，每 30 秒）：等著額度重置的閒置對話。設定關了、帳戶換了就不等；
 // 時間到了就以同一個帳戶隱藏送出接續訊息（等你回應時下次再看）。呼叫時持有 h.mu
 func (h *Hub) tickQuotaWait(now time.Time) {
+	convs := make([]*Conv, 0, len(h.convs))
 	for _, c := range h.convs {
+		convs = append(convs, c)
+	}
+	for _, c := range convs {
+		if h.convs[c.Meta.ID] != c || contextHandoffActive(c) || contextSwitchWaiting(c) {
+			continue
+		}
 		w := c.Meta.QuotaWait
 		if w == nil {
 			continue
@@ -155,10 +162,14 @@ func (h *Hub) tickQuotaWait(now time.Time) {
 
 // startHiddenTurn：不留使用者項目的一輪（自動接續）：和 startTurn 一樣開始一輪，但送給代理的訊息不畫在對話裡
 func (h *Hub) startHiddenTurn(c *Conv, text string) {
+	if h.closing || contextSwitchWaiting(c) {
+		return
+	}
 	p := h.provider(c)
 	if p == nil {
 		return
 	}
+	c.turnStartIndex, c.turnBounded = len(c.Items), true
 	c.running, c.stopping = true, false
 	c.startedAt = nowMs()
 	c.status = "思考中…"
@@ -169,6 +180,12 @@ func (h *Hub) startHiddenTurn(c *Conv, text string) {
 		f(h, c)
 	}
 	c.hiddenTurn = false
+	text, contextErr := h.withConversationHandoff(c, text)
+	if contextErr != nil {
+		c.running, c.status = false, ""
+		c.errorItem(contextErr.Error())
+		return
+	}
 	if err := p.Send(h, c, text, nil); err != nil {
 		c.running = false
 		c.status = ""

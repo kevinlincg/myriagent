@@ -388,7 +388,16 @@ func (h *Hub) codexOpenThread(ctx context.Context, p *codexProc, seq int, snap c
 		}
 		h.mu.Lock()
 		if c := h.codexCurrent(snap.convID, p, seq); c != nil {
-			c.notice(h, "", reason+"，已改開新的對話；先前的內容 Codex 不會記得。")
+			archive, archiveErr := h.buildConversationHandoff(c)
+			if archiveErr != nil {
+				h.mu.Unlock()
+				return "", fmt.Errorf("無法保存完整交接資料，已停止送出：%w", archiveErr)
+			}
+			snap.instructions += "\n\n" + archive.Prompt
+			c.notice(h, "", reason+"，已改開新的原生對話，並提供完整交接資料供 Codex 讀取。")
+		} else {
+			h.mu.Unlock()
+			return "", errors.New("交接期間對話已變更")
 		}
 		h.kick()
 		h.mu.Unlock()
