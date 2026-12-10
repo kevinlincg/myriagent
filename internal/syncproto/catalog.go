@@ -366,8 +366,16 @@ func EvaluateTier(cmd map[string]any, f TierFacts, server bool) Tier {
 		}
 		return t
 	}
+	if r := tierRules[name]; r != nil {
+		return r(cmd, f, server)
+	}
 	return tier2Full
 }
+
+var tierRules = map[string]func(cmd map[string]any, f TierFacts, server bool) Tier{}
+
+// registerTier 在 init() 裡登記一個指令的層級（catalog_<套件>.go 用；上面寫死的指令優先，沒登記的一律 2＋FullAccess）
+func registerTier(name string, rule func(cmd map[string]any, f TierFacts, server bool) Tier) { tierRules[name] = rule }
 
 func agentInput(mode *string, server bool) Tier {
 	full := !server
