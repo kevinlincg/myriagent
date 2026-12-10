@@ -23,6 +23,7 @@ import { loginExpiry, loginExpiryText } from './loginrules.js';
 import { sidebarWindows, isFableWindow } from './accountrules.js';
 import { openImportDialog } from './importconv.js';
 import { isFlashing } from './attnflash.js';
+import { autoAccountSupported } from './autoaccountrules.js';
 
 const isRemoteOnly = (a) => !!a && a.remoteOnly === true;
 
@@ -88,7 +89,9 @@ export function initSidebar(root, api) {
   const histSec = h('section', { class: 'sb-sec sb-sec-hist' },
     h('div', { class: 'sb-head' }, h('span', { class: 'sb-title', text: '對話' }),
       isHub ? null : iconButton('download', '匯入本機 CLI 歷史對話', () => openImportDialog(ws), 'sm'),
-      iconButton('plus', '新對話（Ctrl+N）', newFromSidebar, 'sm owner-only')),
+      autoAccountSupported(isHub, window.chrome?.webview?.localFileUploads)
+        ? h('button', { type: 'button', class: 'btn sm owner-only', text: '自動開新對話', title: '選代理種類，自動挑選可用帳戶', onClick: newFromSidebar })
+        : iconButton('plus', '新對話（Ctrl+N）', newFromSidebar, 'sm owner-only')),
     h('div', { class: 'sb-scroll' }, list, empty, searching),
     h('div', { class: 'sb-tools' }, h('div', { class: 'sb-search' }, icon('search', 'sb-search-ic'), search, hitCount, allBtn), filters));
   root.append(accSec, histSec);
@@ -750,9 +753,10 @@ function showAll() {
   ws.scheduleLayout();
 }
 
-/** 側欄的新對話：照帳戶篩選；瀏覽器版篩了某台電腦時優先開在那台（不能開時照常選電腦） */
-function newFromSidebar() {
-  ws.newConversation(activeAccount(), undefined, undefined, isHub ? els.dev.value : null);
+/** 側欄的新對話：本機先選代理種類並自動挑帳戶；遠端維持帳戶／電腦篩選的原規則 */
+function newFromSidebar(e) {
+  if (autoAccountSupported(isHub, window.chrome?.webview?.localFileUploads)) ws.chooseAutoConversation(e && e.currentTarget);
+  else ws.newConversation(activeAccount(), undefined, undefined, isHub ? els.dev.value : null);
   emit('sidebar-picked');
 }
 
