@@ -175,7 +175,7 @@ export function ulid(nowMs, bytes10) {
  * 和型錄不同步時 C# 的 PeerHubRulesTests 會紅
  */
 export const PEER_COMMANDS = Object.freeze([
-  'send', 'stop', 'cancelQueued', 'answer', 'skipQuestion', 'approve', 'approvePlan', 'rename', 'delete', 'setOption', 'setAccount', 'setFolder',
+  'send', 'parallelTask', 'stop', 'cancelQueued', 'answer', 'skipQuestion', 'approve', 'approvePlan', 'rename', 'delete', 'setOption', 'setAccount', 'setFolder',
   'resetFolder', 'removeAttachment', 'addUploaded', 'voiceMessage', 'listFiles', 'fileSearch', 'fileFetch',
   'accountAdd', 'accountLogin', 'accountLoginCancel', 'accountLogout', 'accountRemove', 'accountRefresh', 'cliCheck', 'cliInstall', 'cliUpdate', 'accountLoginDevice',
   'accountLoginCode',
@@ -800,6 +800,7 @@ export function safeRelativeUrl(url, prefixes = MEDIA_PREFIXES) {
 /** 紀錄的指令名稱（遠端指令型錄 RemoteCommandCatalog 的名稱；不認得的照原字串顯示） */
 export const AUDIT_CMD_LABELS = Object.freeze({
   send: '送出訊息',
+  parallelTask: '交給新代理',
   cancelQueued: '取消排隊的訊息',
   stop: '停止',
   answer: '回答問卷',

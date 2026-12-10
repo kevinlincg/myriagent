@@ -673,6 +673,24 @@ export function openConversation(id, paneId) {
   activateTab(p.id, id, true);
 }
 
+// 支線建立回覆可能比同步清單早；等主機正式發布後才 open，避免被當成不存在的對話。
+const pendingParallelTasks = new Map();
+export function openParallelTask(parentId, childId) {
+  if (typeof childId !== 'string' || !/^(?:c[0-9a-f]{16}|[0-9a-f]{32})$/.test(childId)) return;
+  pendingParallelTasks.set(childId, { parentId, at: Date.now() });
+  settleParallelTasks();
+}
+
+export function settleParallelTasks() {
+  for (const [childId, pending] of pendingParallelTasks) {
+    const pane = paneOf(pending.parentId);
+    if (!pane || Date.now() - pending.at > 120000) { pendingParallelTasks.delete(childId); continue; }
+    if (!state.convMap.has(childId)) continue;
+    pendingParallelTasks.delete(childId);
+    openConversation(childId, pane.id);
+  }
+}
+
 /** 對話的標題列閃幾下（側欄點了它，窗格多的時候好找）；沒開著就不做 */
 export function flashConversation(id) {
   const cv = convs.get(id);
@@ -1628,6 +1646,7 @@ function detachTab(p, id) {
 export const api = {
   registerDock, setDock, dockedConv, releaseDock, dockExpecting, expectDock,
   openConversation, flashConversation, newConversation, newAutoConversation, chooseAutoConversation, openHealthFix, openScheduleAgent, closeTab, activateTab, focusPane, splitPane, closePane, moveTab, cycleTab, closeActiveTab,
+  openParallelTask, settleParallelTasks,
   notePendingSwitch, activeConversationId, openConversationIds, refreshTab, getConv, paneCount: () => panes.length,
   switchDraftDevice, scheduleLayout, forkConversation, retryOpen, awaitsList: awaitsListNow,
 };

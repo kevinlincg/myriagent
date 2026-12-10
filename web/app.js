@@ -625,6 +625,7 @@ function handle(m) {
         const now = Date.now();
         for (const cv of ws.allConvs()) if (!ws.isDeferred(cv.id) && rowAdvanced(prevRows.get(cv.id), state.convMap.get(cv.id))) cv.expectHostMessage(now, 'row');
       }
+      ws.settleParallelTasks();
       // 瀏覽器版的分頁圖示：執行中綠點、等你回應琥珀色加數字（桌面 app 有工作列與視窗外框）
       if (isHub) updateTabBadge(state.conversations);
       renderHistory();
@@ -700,6 +701,7 @@ function handle(m) {
     // 沒有送出：對話欄裡那則標成沒有送出（桌面帶 reason），字照舊還回輸入框（輸入框是空的才還）
     case 'rewound': { flushConv(id); const cv = ws.getConv(id); if (cv) cv.composer.putBack(m.text || ''); break; }
     case 'editQueuedResult': { const cv = ws.getConv(id); if (cv) cv.composer.onEditQueuedResult(m); break; }
+    case 'parallelTaskCreated': { flushConv(id); ws.openParallelTask(id, m.childConversationId); break; }
     case 'steerCancelled': { flushConv(id); const cv = ws.getConv(id); if (cv) cv.composer.putBack(m.text || ''); break; }
     // CLI 已接受舊輪次的引導，但對話已切換：只收掉待確認狀態，不把內容送到新輪次。
     case 'sendAccepted': { flushConv(id); const cv = ws.getConv(id); if (cv) cv.settleSending({ kind: 'User', html: m.html }); break; }
@@ -798,6 +800,7 @@ function onInit(m) {
   state.windowRole = m.windowRole === 'primary' || m.windowRole === 'extra' ? m.windowRole : null;
   state.app = m.app || {};
   state.fullContextHandoff = m.fullContextHandoff === true;
+  state.parallelTasks = m.parallelTasks === true;
   state.edition = typeof m.edition === 'string' ? m.edition : null; // 單機版（store.js 的 isStandalone）：後面套用的各區塊都可能看它，最先設
   state.settings = Object.assign({}, state.settings, m.settings || {});
   applySettings(state.settings);

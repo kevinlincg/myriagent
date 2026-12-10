@@ -50,6 +50,7 @@ export const state = {
   /** 〔多視窗〕桌面的完整視窗是主視窗（'primary'）還是另外開的視窗（'extra'，搬走最後一個分頁時自己關掉）；init 的 windowRole，其他是 null */
   windowRole: null,
   ready: false,
+  parallelTasks: false,
   app: { version: '' },
   settings: { theme: initialTheme, fontSize: 14, closeToTray: true, notifications: true, voiceNotifications: true, autoUpdateCli: true, autoUpdateApp: true, enterToSend: true, claudeRemoteControl: true, claudeIdleTokenRefresh: true, autoSwitchAccount: true, autoSwitchCrossProvider: false, modelLimitStay: false, shareCrossCliCustomizations: false, shareAgentMemory: true, instructions: '' },
   accounts: [],

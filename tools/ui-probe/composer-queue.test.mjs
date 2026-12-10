@@ -12,7 +12,7 @@ function harness() {
   function h(tag, props, ...children) {
     return Object.assign({ tag, children: children.filter(Boolean), events: {}, style: {}, addEventListener(event, fn) { this.events[event] = fn; }, focus() {}, click() { if (!this.disabled) this.events.click?.(); } }, props);
   }
-  const deps = { h, setText: (el, text) => { el.text = text; }, toast: (...v) => notices.push(v),
+  const deps = { h, state: { parallelTasks: true }, setText: (el, text) => { el.text = text; }, toast: (...v) => notices.push(v),
     nextRequestId: () => 'qe-1', post: (m) => { sent.push(m); }, setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout() {},
     openDialog(opts) { const d = { opts, closed: false, close() { d.closed = true; opts.onClose?.(); } }; dialogs.push(d); return d; } };
   const composer = methods('editQueued', 'renderTodo', deps);
@@ -50,6 +50,62 @@ test('有附件或代理不支援引導時，仍可排隊而引導按鈕停用',
   composer.chooseSendMode(() => {});
   assert.equal(dialogs[1].opts.footer[2].disabled, true);
   assert.equal(dialogs[1].opts.footer[1].disabled, undefined);
+});
+
+test('交給新代理是獨立第三種選項，取消與不支援時不送任務', () => {
+  const { composer, dialogs } = harness();
+  const modes = [];
+  composer.header = { parallelTasks: true };
+  composer.steers = () => false;
+  composer.chooseSendMode((mode) => modes.push(mode));
+  assert.equal(dialogs[0].opts.footer[2].disabled, true);
+  assert.equal(dialogs[0].opts.footer[3].disabled, false);
+  dialogs[0].opts.footer[3].click();
+  assert.deepEqual(modes, ['branch']);
+  composer.header = {};
+  composer.chooseSendMode(() => assert.fail('舊主機不能開支線'));
+  assert.equal(dialogs[1].opts.footer[3].disabled, true);
+  dialogs[1].close();
+  composer.header = { parallelTasks: true }; composer.state.attachments.push({ id: 'keep' });
+  composer.chooseSendMode(() => assert.fail('附件不能被默默取走'));
+  assert.equal(dialogs[2].opts.footer[3].disabled, true);
+  dialogs[2].close();
+  assert.equal(composer.ta.value, '現有草稿');
+  assert.equal(composer.state.attachments.length, 1);
+});
+
+test('支線派送使用獨立指令，不發send或steer，不在原對話偽造使用者泡泡', () => {
+  const sent = [], bubbles = [];
+  const state = { parallelTasks: true };
+  const { dispatch } = methods('dispatch', 'resend', { toast() {}, state, isHub: true, showsSending: (o) => o.steers, post: (m) => { sent.push(m); }, peerId: () => 'unused' });
+  const cp = { dispatch, state: { busy: false, attachments: [] }, clipboardPending: 0, header: { parallelTasks: true }, runningNow: () => true, steers: () => true, isReplica: () => true,
+    conv: { id: 'parent', clearFailed() {}, addSending: (...v) => bubbles.push(v), ctx: {} }, showSettle() {} };
+  assert.equal(cp.dispatch('獨立回答問題', [], 'branch'), true);
+  assert.deepEqual(sent, [{ cmd: 'parallelTask', conversationId: 'parent', text: '獨立回答問題' }]);
+  assert.equal(bubbles.length, 0);
+  state.parallelTasks = false;
+  assert.equal(cp.dispatch('伺服器不支援', [], 'branch'), false);
+  state.parallelTasks = true;
+  cp.header = {};
+  assert.equal(cp.dispatch('主機變舊', [], 'branch'), false);
+  cp.header = { parallelTasks: true }; cp.state.attachments.push({ id: 'a' });
+  assert.equal(cp.dispatch('保留附件', [], 'branch'), false);
+  assert.equal(sent.length, 1);
+});
+
+test('支線被遠端政策拒絕時保留任務全文；結果不明時不自動重送', () => {
+  const kept = [], failed = [], restored = [], messages = [];
+  const { onParallelSettled } = methods('onParallelSettled', 'resend', { failureOf: (o) => o });
+  const cp = { onParallelSettled, conv: { addSending: (text) => kept.push(text), failSending: (text, reason) => failed.push({ text, reason }) },
+    restoreText: (text) => restored.push(text), showSettle: (text) => messages.push(text) };
+  cp.onParallelSettled('不可遺失的支線任務', 'rejected', 'policy');
+  assert.deepEqual(kept, ['不可遺失的支線任務']);
+  assert.deepEqual(restored, ['不可遺失的支線任務']);
+  cp.onParallelSettled('可能已建立的支線', 'unknown', '');
+  assert.equal(kept.length, 2); assert.equal(failed.length, 2); assert.equal(restored.length, 1);
+  assert.match(messages[0], /先查看原對話/);
+  cp.onParallelSettled('已成功', 'done', '');
+  assert.equal(kept.length, 2);
 });
 
 test('編輯排隊訊息用原id傳文字，不動現有草稿，成功確認後才關閉', () => {

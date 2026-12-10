@@ -846,19 +846,24 @@ export class Composer {
     const cancel = h('button', { type: 'button', class: 'btn', text: '取消' });
     const queue = h('button', { type: 'button', class: 'btn primary', text: '排隊' });
     const steer = h('button', { type: 'button', class: 'btn', text: '作為引導', disabled: !canSteer });
+    const canBranch = this.header?.parallelTasks === true && state.parallelTasks === true && !hasFiles;
+    const branch = h('button', { type: 'button', class: 'btn', text: '交給新代理', disabled: !canBranch,
+      title: hasFiles ? '支線任務目前請先用純文字送出' : canBranch ? '複製目前已保存的紀錄，在新分頁處理，原工作繼續執行' : '請先更新網頁主機與對話所在電腦，以支援獨立支線任務' });
     const reason = hasFiles ? '這則包含附件，目前只能排隊。' : !this.steers() ? '目前的代理不支援執行中引導。' : '';
     let settled = false;
     const d = openDialog({ title: '如何送出這則訊息？', body: h('div', null,
       h('p', { text: '排隊：等這一輪完成後再送出。' }),
       h('p', { text: '作為引導：補充或調整目前正在執行的工作。' }),
+      h('p', { text: '交給新代理：以目前紀錄另開支線，結果在新分頁，完成時通知原對話。原工作繼續執行。' }),
       reason ? h('p', { class: 'confirm-detail', text: reason }) : null),
-      footer: [cancel, queue, steer], width: 500, initialFocus: queue,
+      footer: [cancel, queue, steer, branch], width: 620, initialFocus: queue,
       onClose: () => { settled = true; this.sendChoiceOpen = false; this.sendChoiceDialog = null; } });
     this.sendChoiceDialog = d;
     cancel.addEventListener('click', () => d.close());
     const choose = (mode) => { if (settled) return; settled = true; d.close(); if (!this.destroyed) accept(mode); };
     queue.addEventListener('click', () => choose('queue'));
     steer.addEventListener('click', () => { if (canSteer) choose('steer'); });
+    branch.addEventListener('click', () => { if (canBranch) choose('branch'); });
   }
 
   /** 待辦小面板：執行中時顯示最新一個 Plan 項目（內容沒變就不動 DOM） */
@@ -1441,7 +1446,7 @@ export class Composer {
     const enter = currentEnterMode() !== 'ctrl'; // 只有電腦關掉 Enter 送出時才提示 Ctrl+Enter（手機、平板沒開時用送出鈕，沒有按鍵可說）
     let p;
     if (hd && hd.accountMissing && !this.isReplica()) p = '這個對話的帳戶已被移除，請先更換帳戶';
-    else if (this.runningNow()) p = this.explicitSendModes() ? '執行中，送出時可選擇排隊或作為引導' : '執行中，可先輸入下一則訊息；目前連線由主機決定排隊或引導';
+    else if (this.runningNow()) p = this.explicitSendModes() ? (hd?.parallelTasks === true ? '執行中，可選擇排隊、作為引導或交給新代理' : '執行中，送出時可選擇排隊或作為引導') : '執行中，可先輸入下一則訊息；目前連線由主機決定排隊或引導';
     else if (this.queuePaused()) p = '佇列已暫停：按送出從第一則繼續，或輸入新的訊息';
     else p = enter ? '要代理做什麼？' : '要代理做什麼？（Ctrl+Enter 送出）';
     this.ta.placeholder = p;
@@ -1504,7 +1509,7 @@ export class Composer {
     if (armed && this.userTyping && !this.sendBtn.disabled && !this.sendBtn.hidden && !calmMotion()) replayClass(this.sendBtn, 'fx-armed', 620);
     const steer = running && this.steers();
     const sendTitle = enterSendTitle(currentEnterMode());
-    this.sendBtn.title = running ? (this.explicitSendModes() ? '選擇排隊或作為引導' : '送出（目前連線由主機決定排隊或引導）') : resume ? '從佇列第一則繼續送出' : sendTitle;
+    this.sendBtn.title = running ? (this.explicitSendModes() ? (this.header?.parallelTasks === true ? '選擇排隊、作為引導或交給新代理' : '選擇排隊或作為引導') : '送出（目前連線由主機決定排隊或引導）') : resume ? '從佇列第一則繼續送出' : sendTitle;
     this.sendBtn.classList.toggle('queueing', running); // 不叫 queue：會套到佇列面板 .queue 的 margin、padding、虛線框（chat.css）
     this.sendBtn.classList.toggle('resume', resume);
     const contTitle = continueTitle({ running, steers: steer, chooseMode: this.explicitSendModes(), text: this.continueText() });
@@ -1627,15 +1632,19 @@ export class Composer {
     const remoteDraft = !isHub && !!(this.header && this.header.isDraft && this.header.deviceId);
     // 送出前的狀態（post 之後宿主的回應可能已經改了輸入區）：附件數、執行中、能不能插入
     const files = this.state.attachments.length + ups.length;
+    if (sendMode === 'branch' && (this.header?.parallelTasks !== true || state.parallelTasks !== true || files > 0)) {
+      toast(files ? '支線任務目前請先用純文字送出，附件仍保留' : '對話所在電腦尚未支援獨立支線任務', 'error');
+      return false;
+    }
     const sending = showsSending({ text, files, running: this.runningNow(), steers: sendMode === 'steer' || (!sendMode && this.steers()), remote: isHub || this.isReplica() });
-    const id = post(Object.assign({ cmd: 'send', conversationId: this.conv.id, text }, sendMode ? { sendMode } : {}, remoteDraft ? { commandId: peerId() } : {}));
+    const id = post(Object.assign({ cmd: sendMode === 'branch' ? 'parallelTask' : 'send', conversationId: this.conv.id, text }, sendMode && sendMode !== 'branch' ? { sendMode } : {}, remoteDraft ? { commandId: peerId() } : {}));
     if (id === null) return false; // 〔遠端〕瀏覽器版沒送出（沒有連線、太大；傳輸層已提示）：字留著
     // 同樣的文字之前標成沒有送出的收掉；宿主的使用者訊息到之前先畫在對話欄
     if (this.conv.clearFailed) this.conv.clearFailed(text);
     if (sending && this.conv.addSending) this.conv.addSending(text, files, { tracked: typeof id === 'string' });
     this.showSettle(null);
     if (typeof id === 'string' && this.conv.ctx.track) {
-      this.conv.ctx.track(id, { onSettle: (state, code, origin, elapsed) => { this.onSendSettled(text, state, code, origin); this.uploadsAfterSend(ups, state); if (state === 'done') this.showRtt(elapsed); } });
+      this.conv.ctx.track(id, { onSettle: (state, code, origin, elapsed) => { if (sendMode === 'branch') this.onParallelSettled(text, state, code); else this.onSendSettled(text, state, code, origin); this.uploadsAfterSend(ups, state); if (state === 'done') this.showRtt(elapsed); } });
     }
     return true;
   }
@@ -1644,6 +1653,15 @@ export class Composer {
    * 對話欄裡沒有送出的那則按「重新送出」：同樣的閘門；輸入框裡剛好是被退回的同一段字時一起清掉（免得之後又送一次）。
    * 附件照輸入區現在的（被拒時宿主把附件還回輸入區）
    */
+  onParallelSettled(text, state, code) {
+    if (state === 'done') return;
+    // 支線沒有主線的送出中泡泡；拒絕／結果不明時另留一份全文，不能丟掉已清空的任務。
+    if (this.conv.addSending) this.conv.addSending(text, 0, { tracked: true });
+    if (this.conv.failSending) this.conv.failSending(text, failureOf({ state, code }));
+    if (state === 'rejected') this.restoreText(text);
+    if (state === 'unknown') this.showSettle('無法確認支線是否已建立，請先查看原對話的支線通知，再決定是否重送');
+  }
+
   resend(text, sendMode) {
     if (this.sendGate()) { toast('現在不能送出，原因在輸入框下方', 'error'); return false; }
     if (!sendMode && this.runningNow() && this.explicitSendModes()) { this.chooseSendMode((mode) => this.resend(text, mode)); return false; }

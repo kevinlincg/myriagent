@@ -1480,6 +1480,7 @@ const NOTICE_KIND = {
   fork: { cls: 'forked', icon: 'gitBranch' },
   autoBlocked: { cls: 'auto-blocked', icon: 'warning', retry: { text: '同意並重試', title: '送出一則訊息：你同意執行上面這個動作，請代理照原樣再執行一次' } },
   autoUnchecked: { cls: 'auto-blocked', icon: 'warning', retry: { text: '重試', title: '送出一則訊息：請代理把上面的動作照原樣再試一次（會再檢查一次）' } },
+  parallelTask: { cls: 'forked', icon: 'gitBranch' },
 };
 
 function createNote(item, ctx, kind) {
@@ -1492,6 +1493,7 @@ function createNote(item, ctx, kind) {
   paintHandoff(n);
   addRetryAction(n, item, ctx);
   startRetryCountdown(n, item, ctx);
+  paintParallelTask(n, item, ctx);
   return n;
 }
 
@@ -1568,6 +1570,17 @@ function fillNote(n, item, prev, ctx) {
     setHtml(n._md, item.html, ctx);
     paintHandoff(n);
   }
+  paintParallelTask(n, item, ctx);
+}
+
+function paintParallelTask(n, item, ctx) {
+  if (n._parallelOpen) { n._parallelOpen.remove(); n._parallelOpen = null; }
+  const id = item.parallelTask?.conversationId;
+  if (!id || !ctx.openConversation) return;
+  const button = h('button', { type: 'button', class: 'btn sm', text: '開啟支線', title: '在新分頁查看支線任務' });
+  button.addEventListener('click', () => ctx.openConversation(id));
+  n._parallelOpen = button;
+  n._md.append(button);
 }
 
 /**

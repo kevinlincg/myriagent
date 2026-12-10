@@ -261,6 +261,7 @@ func (h *Hub) header(c *Conv) Header {
 		RecentFolders: append([]string{}, h.settings.RecentFolders...), IsDraft: c.Meta.IsDraft, Running: c.running,
 		Steer: h.provider(c) != nil && h.provider(c).Steer(), AccountMissing: a == nil,
 		ExplicitSendModes: true,
+		ParallelTasks:     true,
 		AccountDelegate:   false,
 	}
 	if a != nil {
