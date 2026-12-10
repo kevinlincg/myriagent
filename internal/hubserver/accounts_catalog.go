@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -155,6 +156,7 @@ func nullInt(ni sql.NullInt64) *int64 {
 
 func (g *gateway) loadCatalog(cs *catalogState) {
 	db := g.s.st.db
+	var renamed []*laAccount
 	if rows, err := db.Query(`SELECT logical_account_id, provider, identity_key, label, color, sort_order, expected_email, expected_org_id, plan_hint,
 		version, created_at, deleted_at FROM logical_accounts`); err == nil {
 		for rows.Next() {
@@ -163,10 +165,17 @@ func (g *gateway) loadCatalog(cs *catalogState) {
 			var deleted sql.NullInt64
 			if rows.Scan(&a.id, &a.provider, &a.identityKey, &a.label, &a.color, &a.sortOrder, &email, &org, &plan, &a.version, &a.createdAt, &deleted) == nil {
 				a.expectedEmail, a.expectedOrg, a.planHint, a.deletedAt = nullStr(email), nullStr(org), nullStr(plan), deleted.Int64
+				if cleaned := stripLegacyLocalSuffix(a.label); cleaned != a.label {
+					a.label = cleaned
+					renamed = append(renamed, a)
+				}
 				cs.accounts[a.id] = a
 			}
 		}
 		rows.Close()
+	}
+	for _, a := range renamed {
+		_, _ = db.Exec(`UPDATE logical_accounts SET label=? WHERE logical_account_id=?`, a.label, a.id)
 	}
 	if rows, err := db.Query(`SELECT logical_account_id, device_id, local_account_id, config_kind, status, status_text, email, org_id, plan,
 		access_expires_at, login_expires_at, login_busy, identity_ok, sessions_json, checked_at, version FROM account_links`); err == nil {
@@ -460,13 +469,22 @@ func (g *gateway) linkUpsert(cs *catalogState, deviceID string, p *syncproto.Lin
 	return nil
 }
 
+func stripLegacyLocalSuffix(label string) string {
+	if strings.HasSuffix(label, "（本機）") {
+		if trimmed := strings.TrimSpace(strings.TrimSuffix(label, "（本機）")); trimmed != "" {
+			return trimmed
+		}
+	}
+	return label
+}
+
 // newLogicalAccount：以這台的名稱、顏色與順序新建邏輯帳戶。id 沿用這個本機帳戶推得的 id（既有對話的 accountId 不變）；已被用掉時另配亂數
 func (g *gateway) newLogicalAccount(cs *catalogState, deviceID string, p *syncproto.LinkUpsert, now int64) *laAccount {
 	id := syncproto.LogicalAccountID(deviceID, p.LocalAccountID)
 	for cs.accounts[id] != nil {
 		id = syncproto.NewLogicalAccountID()
 	}
-	a := &laAccount{id: id, provider: p.Provider, identityKey: *p.IdentityKey, label: syncproto.CleanLabel(p.Label, syncproto.MaxCatalogLabel),
+	a := &laAccount{id: id, provider: p.Provider, identityKey: *p.IdentityKey, label: stripLegacyLocalSuffix(syncproto.CleanLabel(p.Label, syncproto.MaxCatalogLabel)),
 		color: p.Color, sortOrder: p.SortOrder, expectedEmail: syncproto.CleanCatalogText(p.Email, syncproto.MaxCatalogEmail),
 		expectedOrg: syncproto.CleanCatalogText(p.OrgID, syncproto.MaxCatalogShortText), planHint: syncproto.CleanCatalogText(p.Plan, syncproto.MaxCatalogShortText),
 		version: 1, createdAt: now}

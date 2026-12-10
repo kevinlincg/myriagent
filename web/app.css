@@ -402,22 +402,199 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1); opaci
 
 /* ───── 側欄 ───── */
 .sidebar {
-  width: 264px; flex: none; display: flex; flex-direction: column; min-height: 0;
+  --sb-accts-pct: 48%;
+  width: 280px; flex: none; display: flex; flex-direction: column; min-height: 0;
   background: var(--bg-app); border-right: 1px solid var(--border);
 }
-.sb-sec-accts { flex: none; max-height: 46%; display: flex; flex-direction: column; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
-.sb-sec-hist { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.sb-head { display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 8px 0 14px; flex: none; }
-.sb-title { flex: 1; font-size: 11.5px; font-weight: 600; color: var(--text-2); }
-.sb-accts { display: flex; flex-direction: column; gap: 1px; padding: 0 6px; overflow-y: auto; min-height: 0; }
+.sidebar.is-resizing { user-select: none; }
+.sb-sec-accts {
+  flex: 0 0 var(--sb-accts-pct); min-height: 112px; max-height: 86%;
+  display: flex; flex-direction: column; padding-bottom: 4px;
+}
+.sb-sec-accts.foldable { flex: none; min-height: 0; max-height: 55%; border-bottom: 1px solid var(--border); }
+.sb-sec-accts.folded { flex: none; min-height: 0; max-height: none; padding-bottom: 0; border-bottom: 1px solid var(--border); }
+.sb-sec-accts.expanded-full { flex: 1 1 auto; min-height: 0; max-height: none; border-bottom: 0; }
+.sb-sec-hist { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.sb-sec-hist.folded { flex: none; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--bg-raised) 55%, var(--bg-app)); }
+.sb-head { display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 8px 0 6px; flex: none; }
+.sb-title { flex: 1; font-size: 11.5px; font-weight: 600; color: var(--text-2); letter-spacing: .02em; }
+.sb-accts { display: flex; flex-direction: column; gap: 2px; padding: 2px 6px 4px; overflow-y: auto; min-height: 0; flex: 1; }
+.sb-accts.has-decks { gap: 8px; padding: 4px 7px 6px; }
 
-/* 帳戶卡：左邊上下兩行（名稱、狀態），右邊的用量圓環佔兩行高 */
+/* 可拖曳發光分隔條：帳戶區與對話區之間自由調整高度比例 */
+.sb-split {
+  position: relative; height: 10px; flex: none; cursor: row-resize; display: flex; align-items: center; justify-content: center;
+  touch-action: none; outline: none;
+}
+.sb-split::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--border);
+  transition: background 180ms ease, box-shadow 180ms ease;
+}
+.sb-split-grip {
+  position: relative; z-index: 1; width: 34px; height: 3px; border-radius: 999px;
+  background: color-mix(in srgb, var(--text-3) 55%, transparent);
+  transition: width 180ms var(--ease-out), background 180ms ease, box-shadow 180ms ease;
+}
+.sb-split:hover::before, .sb-split:focus-visible::before, .sb-split.dragging::before {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--focus) 70%, transparent) 30%, color-mix(in srgb, var(--focus) 70%, transparent) 70%, transparent);
+}
+.sb-split:hover .sb-split-grip, .sb-split:focus-visible .sb-split-grip, .sb-split.dragging .sb-split-grip {
+  width: 56px; background: var(--focus); box-shadow: 0 0 10px color-mix(in srgb, var(--focus) 65%, transparent);
+}
+
+/* 艦隊電腦切換膠囊列（Fleet Rail） */
+.sb-rail {
+  display: flex; align-items: center; gap: 5px; padding: 2px 8px 6px; flex: none;
+  overflow-x: auto; scrollbar-width: none;
+}
+.sb-rail::-webkit-scrollbar { display: none; }
+.sb-mpill {
+  --deck-acc: var(--focus);
+  position: relative; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; flex: none;
+  border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--text-2);
+  background: color-mix(in srgb, var(--bg-raised) 76%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-2) 85%, transparent);
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 180ms ease, transform 140ms var(--ease-out);
+}
+.sb-mpill:hover {
+  color: var(--text-hi);
+  border-color: color-mix(in srgb, var(--deck-acc) 45%, var(--border-3));
+  background: color-mix(in srgb, var(--deck-acc) 10%, var(--bg-raised));
+}
+.sb-mpill.active {
+  color: var(--text-hi); font-weight: 600;
+  border-color: color-mix(in srgb, var(--deck-acc) 68%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--deck-acc) 22%, var(--bg-elev)), color-mix(in srgb, var(--deck-acc) 8%, var(--bg-raised)));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--deck-acc) 22%, transparent), 0 2px 12px -2px color-mix(in srgb, var(--deck-acc) 45%, transparent);
+}
+.sb-mpill-star { font-size: 10px; color: var(--focus); line-height: 1; }
+.sb-mpill-orb {
+  width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--text-3);
+}
+.sb-mpill[data-online="true"] .sb-mpill-orb {
+  background: var(--green); box-shadow: 0 0 6px color-mix(in srgb, var(--green) 80%, transparent);
+}
+.sb-mpill[data-online="reconnecting"] .sb-mpill-orb { background: var(--amber); }
+.sb-mpill-name { max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-mpill-cnt {
+  font-size: 10px; font-variant-numeric: tabular-nums; color: var(--text-3);
+  padding: 0 4px; border-radius: 999px; background: color-mix(in srgb, var(--text-3) 14%, transparent);
+}
+.sb-mpill.active .sb-mpill-cnt { color: var(--text-hi); background: color-mix(in srgb, var(--deck-acc) 28%, transparent); }
+.sb-mpill-run {
+  font-size: 9.5px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 14px;
+  padding: 0 4px; border-radius: 999px; color: var(--text-hi);
+  background: color-mix(in srgb, var(--deck-acc) 38%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--deck-acc) 55%, transparent);
+}
+.sb-self-tag {
+  font-size: 9.5px; font-weight: 600; line-height: 14px; padding: 0 5px; border-radius: 4px; flex: none;
+  color: color-mix(in srgb, var(--deck-acc) 70%, var(--text-hi));
+  background: color-mix(in srgb, var(--deck-acc) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--deck-acc) 38%, transparent);
+  letter-spacing: .02em;
+}
+
+/* 電腦艙體（Machine Deck）：深空玻璃質感＋頂部能量流光＋獨立收合 */
+.sb-deck {
+  --deck-acc: var(--focus);
+  position: relative; display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; flex: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--deck-acc) 7%, var(--bg-raised)) 0%, color-mix(in srgb, var(--bg-pane) 88%, var(--bg-app)) 100%);
+  border: 1px solid color-mix(in srgb, var(--deck-acc) 22%, var(--border-2));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent), 0 4px 16px -6px rgb(0 0 0 / .45);
+  transition: border-color 180ms ease, box-shadow 200ms ease;
+}
+.sb-deck:hover { border-color: color-mix(in srgb, var(--deck-acc) 40%, var(--border-2)); }
+.sb-deck.is-busy {
+  border-color: color-mix(in srgb, var(--deck-acc) 52%, var(--border-2));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--deck-acc) 26%, transparent), 0 6px 20px -6px color-mix(in srgb, var(--deck-acc) 35%, rgb(0 0 0 / .5));
+}
+.sb-deck[data-online="false"] { opacity: .78; }
+.sb-deck-beam {
+  position: absolute; top: 0; left: 0; right: 0; height: 2px; pointer-events: none; overflow: hidden;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--deck-acc) 48%, transparent) 50%, transparent);
+  opacity: .55;
+}
+.sb-deck.is-busy .sb-deck-beam { opacity: 1; }
+.sb-deck-head {
+  display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 5px 8px 5px 10px; width: 100%;
+  text-align: left; cursor: pointer; position: relative; z-index: 1;
+  transition: background 140ms ease;
+}
+.sb-deck-head:hover { background: color-mix(in srgb, var(--deck-acc) 8%, transparent); }
+.sb-deck-orb {
+  width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-3);
+}
+.sb-deck[data-online="true"] .sb-deck-orb {
+  background: var(--green); box-shadow: 0 0 8px color-mix(in srgb, var(--green) 85%, transparent);
+}
+.sb-deck[data-online="reconnecting"] .sb-deck-orb { background: var(--amber); }
+.sb-deck-name {
+  flex: 1; min-width: 0; font-size: 11.5px; font-weight: 700; color: var(--text-hi);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .01em;
+}
+.sb-deck-tok {
+  font: 600 10px/1 var(--mono); font-variant-numeric: tabular-nums; flex: none;
+  color: color-mix(in srgb, var(--deck-acc) 72%, var(--text-2));
+  padding: 2px 5px; border-radius: 4px;
+  background: color-mix(in srgb, var(--deck-acc) 12%, transparent);
+}
+.sb-deck-cnt {
+  font-size: 10px; font-variant-numeric: tabular-nums; color: var(--text-3); flex: none;
+}
+.sb-deck-chev {
+  width: 13px; height: 13px; flex: none; color: var(--text-3); transition: transform 180ms var(--ease-out), color 140ms ease;
+}
+.sb-deck.is-open .sb-deck-chev { transform: rotate(180deg); color: var(--text-2); }
+.sb-deck.is-focused .sb-deck-chev { display: none; }
+.sb-deck-body {
+  display: flex; flex-direction: column; gap: 3px; padding: 2px 4px 5px;
+  border-top: 1px solid color-mix(in srgb, var(--deck-acc) 12%, var(--border));
+}
+.sb-deck-body[hidden] { display: none; }
+.sb-deck-empty { padding: 8px 10px 10px; font-size: 11.5px; color: var(--text-3); }
+
+/* 共享帳戶在其他電腦的清楚標籤（取代不明小點） */
+.macct-sync-tag {
+  display: inline-flex; align-items: center; gap: 3px; max-width: 78px; height: 15px; padding: 0 5px; border-radius: 999px;
+  font-size: 9.5px; font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: color-mix(in srgb, var(--text-2) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-2) 18%, transparent);
+}
+.macct-sync-tag > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.macct-sync-dot {
+  width: 4px; height: 4px; border-radius: 50%; flex: none;
+  background: var(--green); box-shadow: 0 0 4px color-mix(in srgb, var(--green) 70%, transparent);
+}
+
+:root[data-theme="light"] .sb-deck {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--deck-acc) 6%, var(--bg-elev)) 0%, var(--bg-pane) 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .7), 0 2px 10px -4px rgb(0 0 0 / .10);
+}
+:root[data-theme="light"] .sb-mpill.active {
+  box-shadow: 0 1px 6px -1px color-mix(in srgb, var(--deck-acc) 26%, transparent);
+}
+
+/* 帳戶卡：左邊上下兩行（名稱、狀態），右邊的用量圓環佔兩行高；深空玻璃與邊框微光 */
 .macct {
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 18px 18px; row-gap: 4px;
-  align-items: center; padding: 7px 8px 7px 15px; border-radius: 6px; cursor: pointer; user-select: none;
+  align-items: center; padding: 7px 8px 7px 15px; border-radius: 7px; cursor: pointer; user-select: none;
+  border: 1px solid transparent; overflow: hidden;
+  transition: background 150ms ease, border-color 160ms ease, box-shadow 180ms ease;
 }
-.macct:hover { background: var(--bg-hover); }
-.macct.filtered { background: var(--bg-active); }
+.sb-deck-body .macct {
+  background: color-mix(in srgb, var(--bg-elev) 42%, transparent);
+  border-color: color-mix(in srgb, var(--acc) 10%, transparent);
+}
+.macct:hover {
+  background: color-mix(in srgb, var(--acc) 9%, var(--bg-hover));
+  border-color: color-mix(in srgb, var(--acc) 32%, transparent);
+}
+.macct.filtered {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 18%, var(--bg-active)), color-mix(in srgb, var(--acc) 6%, var(--bg-active)));
+  border-color: color-mix(in srgb, var(--acc) 55%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--acc) 22%, transparent), 0 0 14px -4px color-mix(in srgb, var(--acc) 45%, transparent);
+}
 .macct.dragging { opacity: .45; }
 .macct.drop-above { box-shadow: inset 0 2px 0 var(--focus); }
 .macct.drop-below { box-shadow: inset 0 -2px 0 var(--focus); }

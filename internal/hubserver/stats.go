@@ -2,6 +2,7 @@ package hubserver
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -207,6 +208,11 @@ func statsOf(g *gateway) *hubStats {
 	hn, _ := os.Hostname()
 	if i := strings.IndexByte(hn, '.'); i > 0 {
 		hn = hn[:i]
+	}
+	if hn == "" || strings.EqualFold(hn, "localhost") {
+		if u, err := url.Parse(g.s.cfg.PublicOrigin); err == nil && u.Hostname() != "" {
+			hn = u.Hostname()
+		}
 	}
 	hs := &hubStats{board: newStatsBoard(), browsers: map[*browserConn]*browserMon{}, sent: map[*deviceConn]int64{},
 		name: syncproto.MachineLabel(hn, syncproto.StatsMaxHubNameLength, "MyriagentHub")}
