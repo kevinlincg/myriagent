@@ -168,6 +168,10 @@ test('送出方式依對話主機能力開放，網頁與遠端副本不受本�
       assert.equal(explicitSendModes.call(cp), false);
       cp.header = { explicitSendModes: false };
       assert.equal(explicitSendModes.call(cp), false);
+      cp.header = { fullContextHandoff: true };
+      assert.equal(explicitSendModes.call(cp), true);
+      cp.header = { fullContextHandoff: true, explicitSendModes: false };
+      assert.equal(explicitSendModes.call(cp), false);
     }
   }
 });
@@ -186,6 +190,14 @@ test('網頁連線依主機能力顯示選擇，選引導才送出且不改為�
   assert.equal(dialogs.length, 1);
   dialogs[0].opts.footer[2].click();
   assert.deepEqual(calls, [['現有草稿', [], 'steer']]);
+});
+
+test('已部署的完整交接主機未提供新能力欄位時，網頁也能選引導且未知舊主機仍維持相容模式', () => {
+  const { explicitSendModes } = methods('explicitSendModes', 'chooseSendMode', { window: {}, isHub: true });
+  const cp = { header: { fullContextHandoff: true, steer: true }, isReplica: () => true };
+  assert.equal(explicitSendModes.call(cp), true);
+  cp.header = { steer: true };
+  assert.equal(explicitSendModes.call(cp), false);
 });
 
 
