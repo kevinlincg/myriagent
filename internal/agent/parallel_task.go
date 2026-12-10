@@ -73,7 +73,7 @@ func init() {
 		if err != nil || st == nil {
 			return ""
 		}
-		s := fmt.Sprintf("\n\n你是獨立支線代理，原代理仍在執行。只處理這個支線任務，不接管或停止原任務。前文是建立支線當下的已保存快照，沒有原代理的隱藏狀態或之後的新進展。來源資料夾：%q；你的工作資料夾：%q。", st.SourceDirectory, c.workDir(h))
+		s := fmt.Sprintf("\n\n你是獨立支線代理，來源任務仍由原代理負責。只處理這個支線任務，不接管、停止或引導原任務。前文是建立支線當下的已保存快照，沒有原代理的隱藏狀態或之後的新進展。歷史工具被標為取消或中斷，只表示支線沒有繼承工具程序，不代表來源工具已停止；請留意工具旁的快照說明。來源資料夾：%q；你的工作資料夾：%q。", st.SourceDirectory, c.workDir(h))
 		if st.Worktree != "" {
 			s += "你使用獨立 Git worktree，基於建立當時的 HEAD；來源尚未提交的修改不會自動複製。歷史訊息裡的舊專案路徑請對應到你的 worktree；不要在來源 checkout 改檔、切分支、重設或合併。不要自動把變更合回主線。"
 		} else {
@@ -181,10 +181,10 @@ func (h *Hub) parallelTaskNotice(parentID, childID, status string) {
 	if parent == nil {
 		return
 	}
-	text := "已交給新代理，原本的工作繼續執行。"
+	text := "已交給新代理，原對話的執行狀態不受影響。"
 	switch status {
 	case turnCompleted:
-		text = "支線任務已完成，結果在支線分頁；原本的工作繼續執行。"
+		text = "支線任務已完成，結果在支線分頁。"
 	case turnFailed:
 		text = "支線任務未完成，請開啟支線查看原因；原本的工作不受影響。"
 	case turnInterrupted:
@@ -304,7 +304,7 @@ func (h *Hub) prepareParallelTask(c *Conv, st *parallelTaskState, from, to strin
 		h.failParallelPreparation(c, st, err)
 		return
 	}
-	c.notice(h, "parallelTask", "這是獨立支線，使用建立當下的完整已保存紀錄；原對話繼續執行。")
+	c.notice(h, "parallelTask", "這是獨立支線，使用建立當下的完整已保存紀錄；原對話的執行狀態不受影響。")
 	st.Status = "running"
 	if err = h.saveParallelTask(c, st); err != nil {
 		h.failParallelPreparation(c, st, err)
