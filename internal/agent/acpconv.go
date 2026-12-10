@@ -100,12 +100,14 @@ type acpProc struct {
 	initialized bool
 	applied     *appliedSet // 程序上已套用的設定（model、effort、mode、plan、level…）；沒有鍵＝不確定
 
-	sessionID     string
-	opened        bool
-	promptImages  bool
-	models        []Option
-	defaultModel  string
-	defaultEffort string // 新對話建立時代理的推理強度（使用者換回「預設」時要切回它）
+	sessionID      string
+	opened         bool
+	promptImages   bool
+	models         []Option
+	defaultModel   string
+	defaultEffort  string // 新對話建立時代理的推理強度（使用者換回「預設」時要切回它）
+	restoreMethod  string // initialize 協商出的 session/resume 或 session/load；空表示不支援
+	loadingHistory bool   // session/load 重播期間不把歷史內容重複加入 UI
 
 	preparing  bool
 	prepCancel context.CancelFunc
@@ -394,6 +396,7 @@ func (h *Hub) acpEnsureSession(convID string, p *acpProc, ctx context.Context) (
 		state, _ := meta["modelState"].(map[string]any)
 		h.mu.Lock()
 		p.promptImages = img
+		p.restoreMethod = acpRestoreMethod(caps)
 		if d := str(state, "currentModelId"); d != "" {
 			// grok：initialize 的 modelState 是帳戶的預設模型（還沒建立對話、不受這個對話指定的模型影響）
 			p.defaultModel = d
@@ -419,13 +422,20 @@ func (h *Hub) acpEnsureSession(convID string, p *acpProc, ctx context.Context) (
 	started := c.Meta.SessionStarted
 	cfg := h.acpConfigOf(c, p)
 	wd, convDir := c.workDir(h), h.convDir(c.Meta.ID)
+	restoreMethod := p.restoreMethod
 	h.mu.Unlock()
 
 	var result map[string]any
-	if known != "" {
+	if known != "" && restoreMethod != "" {
+		h.mu.Lock()
+		p.loadingHistory = restoreMethod == "session/load"
+		h.mu.Unlock()
 		rctx, cancel := context.WithTimeout(ctx, acpSessionTimeout)
-		res, e := p.conn.Request(rctx, "session/resume", fl.resumeParams(known, wd, convDir, cfg))
+		res, e := p.conn.Request(rctx, restoreMethod, fl.resumeParams(known, wd, convDir, cfg))
 		cancel()
+		h.mu.Lock()
+		p.loadingHistory = false
+		h.mu.Unlock()
 		switch {
 		case e == nil:
 			result, _ = res.(map[string]any)
@@ -440,11 +450,19 @@ func (h *Hub) acpEnsureSession(convID string, p *acpProc, ctx context.Context) (
 			return false, false, nil, fmt.Errorf("%s", fl.notSignedIn())
 		case ctx.Err() != nil:
 			return false, false, nil, fmt.Errorf("已停止")
-		case !fl.isSessionNotFound(e):
+		case e.Code != -32601 && !fl.isSessionNotFound(e):
 			return false, false, nil, fmt.Errorf("無法續接 %s 對話：%s", fl.label(), e.Text)
 		}
 		lost = true
-		notices = append(notices, providerExecutables[fl.key()]+" 找不到這個對話先前的紀錄，已改開新對話並附上前文節錄")
+		if e.Code == -32601 {
+			notices = append(notices, providerExecutables[fl.key()]+" 不接受已宣告的恢復方法，已改開新對話並交接已保存的內容")
+		} else {
+			notices = append(notices, providerExecutables[fl.key()]+" 找不到這個對話先前的紀錄，已改開新對話並附上前文節錄")
+		}
+	}
+	if known != "" && restoreMethod == "" {
+		lost = true
+		notices = append(notices, providerExecutables[fl.key()]+" 未宣告支援恢復原對話，已改開新對話並交接已保存的內容")
 	}
 
 	if lost || started || preferred == "" || !fl.presetSessionID() {
@@ -556,6 +574,9 @@ func (h *Hub) onAcpMessage(convID string, p *acpProc, m *acp.Message) {
 func (p *acpProc) streaming(c *Conv) bool { return c.running && (p.promptID != 0 || p.preparing) }
 
 func (h *Hub) onAcpUpdate(c *Conv, p *acpProc, u map[string]any) {
+	if p.loadingHistory && acpIsReplayedContent(str(u, "sessionUpdate")) {
+		return
+	}
 	switch kind := str(u, "sessionUpdate"); kind {
 	case "agent_message_chunk":
 		delta := acpChunkText(u)

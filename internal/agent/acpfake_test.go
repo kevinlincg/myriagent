@@ -153,7 +153,15 @@ func (s *fakeACPServer) models() map[string]any {
 func (s *fakeACPServer) onRequest(id json.RawMessage, method string, params map[string]any) {
 	switch method {
 	case "initialize":
-		res := map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true, "promptCapabilities": map[string]any{"image": true}}}
+		caps := map[string]any{"loadSession": true, "sessionCapabilities": map[string]any{"resume": map[string]any{}}, "promptCapabilities": map[string]any{"image": true}}
+		switch os.Getenv("MYRIAGENT_FAKE_ACP_RESTORE") {
+		case "load":
+			delete(caps, "sessionCapabilities")
+		case "none":
+			delete(caps, "sessionCapabilities")
+			delete(caps, "loadSession")
+		}
+		res := map[string]any{"protocolVersion": 1, "agentCapabilities": caps}
 		if s.flavor == "grok" {
 			res["_meta"] = map[string]any{"agentVersion": "1.0.99", "modelState": s.models()}
 		} else {
@@ -189,13 +197,23 @@ func (s *fakeACPServer) onRequest(id json.RawMessage, method string, params map[
 		s.respond(id, res)
 		s.update(map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": []any{
 			map[string]any{"name": "compact", "description": "壓縮對話"}, map[string]any{"name": "always-approve", "description": "x"}}})
-	case "session/resume":
+	case "session/resume", "session/load":
+		if os.Getenv("MYRIAGENT_FAKE_ACP_RESTORE") == "refuse" {
+			s.emit(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32601, "message": "Method not found"}})
+			return
+		}
 		sid, _ := params["sessionId"].(string)
 		if strings.HasPrefix(sid, "gone") {
 			s.emit(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32603, "message": "Path not found", "data": map[string]any{"code": "FS_NOT_FOUND"}}})
 			return
 		}
 		s.sid, s.resumed = sid, true
+		if method == "session/load" {
+			s.update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "不應重複出現的歷史回覆"}})
+			s.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "replayed-tool", "title": "不應重複出現的歷史工具", "status": "completed", "kind": "read"})
+			s.update(map[string]any{"sessionUpdate": "plan", "entries": []any{map[string]any{"content": "不應重複出現的歷史計畫", "status": "pending", "priority": "medium"}}})
+			s.update(map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": []any{map[string]any{"name": "loaded-command", "description": "載入後可用指令"}}})
+		}
 		s.respond(id, map[string]any{})
 	case "session/prompt", "_x.ai/compact_conversation":
 		s.prompt = id
