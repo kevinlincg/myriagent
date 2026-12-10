@@ -562,12 +562,21 @@ function markReload(now) {
  * 載入後要以同帳戶、同電腦重開）。存好（或沒有要存的）回 true；存不下回 false（不自動重新載入，免得字不見）
  */
 export function saveDrafts() {
+  const local = window.chrome?.webview?.localFileUploads === true;
+  if (local) {
+    // 核准與問卷的輸入沒有快照；本機新草稿在背景重啟後也沒有可還原的正式分頁。
+    if (ws.cardInputs().length) return false;
+    for (const cv of ws.allConvs()) {
+      if (!cv.header?.isDraft) continue;
+      const cp = cv.composer;
+      if (cp && (cp.ta.value.trim() || cp.state.attachments.length || cp.uploads.length || cp.clipboardPending > 0 || cp.state.busy)) return false;
+    }
+  }
   const drafts = ws.draftTexts().map((d) => {
     const cv = ws.getConv(d.conversationId);
     const hd = cv && cv.header;
     return hd && hd.isDraft ? Object.assign({ accountId: hd.accountId, deviceId: hd.deviceId }, d) : d;
   });
-  const local = window.chrome?.webview?.localFileUploads === true;
   const json = reloadDraftsJson(drafts, local);
   // 本機重連不能略過超出上限或不合規則的草稿；有任何一份沒存到就留在原頁。
   if (local && parseReloadDrafts(json, true).size !== drafts.length) return false;

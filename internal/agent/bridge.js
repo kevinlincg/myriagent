@@ -32,7 +32,7 @@
         var saved = false;
         try { saved = typeof window.myriagentBeforeReload === 'function' && window.myriagentBeforeReload() === true; } catch (e) { console.error(e); }
         if (saved) location.reload();
-        else deliver({ type: 'toast', level: 'error', text: '無法保存草稿，已暫停自動重載；請先複製輸入框文字，再重新開啟視窗' });
+        else deliver({ type: 'toast', level: 'error', text: '無法保存草稿或表單輸入，已暫停自動重載；請先複製未送出內容或完成表單，再重新開啟視窗' });
         return;
       }
       everOpen = true;
