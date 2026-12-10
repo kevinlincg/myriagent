@@ -200,6 +200,9 @@ func readRemoteFile(f *os.File, size int64) (data []byte, text bool, err error) 
 		return nil, false, os.ErrPermission
 	}
 	data, err = io.ReadAll(io.NewSectionReader(f, 0, size))
+	if err == nil && int64(len(data)) != size {
+		err = io.ErrUnexpectedEOF
+	}
 	if err != nil {
 		return nil, false, err
 	}

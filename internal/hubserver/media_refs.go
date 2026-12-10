@@ -41,12 +41,20 @@ func init() {
 }
 
 func indexMediaItems(g *gateway, dev, cid string, m *syncproto.ConvSync) {
-	db := g.s.st.db
+	tx, err := g.s.st.db.Begin()
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
 	if m.Reset {
-		_, _ = db.Exec(`DELETE FROM media_refs WHERE conv_id=? AND purpose LIKE 'item:%'`, cid)
+		if _, err := tx.Exec(`DELETE FROM media_refs WHERE conv_id=? AND purpose LIKE 'item:%'`, cid); err != nil {
+			return
+		}
 	}
 	for _, id := range m.Removed {
-		_, _ = db.Exec(`DELETE FROM media_refs WHERE conv_id=? AND item_id=?`, cid, id)
+		if _, err := tx.Exec(`DELETE FROM media_refs WHERE conv_id=? AND item_id=?`, cid, id); err != nil {
+			return
+		}
 	}
 	for _, raw := range m.Items {
 		var item map[string]any
@@ -57,16 +65,21 @@ func indexMediaItems(g *gateway, dev, cid string, m *syncproto.ConvSync) {
 		if id == "" {
 			continue
 		}
-		_, _ = db.Exec(`DELETE FROM media_refs WHERE conv_id=? AND item_id=?`, cid, id)
+		if _, err := tx.Exec(`DELETE FROM media_refs WHERE conv_id=? AND item_id=?`, cid, id); err != nil {
+			return
+		}
 		refs, _ := item["mediaRefs"].([]any)
 		for _, x := range refs {
 			ref, _ := x.(string)
 			if !syncproto.IsMediaRef(ref) {
 				continue
 			}
-			_, _ = db.Exec(`INSERT OR IGNORE INTO media_refs(device_id,ref,conv_id,item_id,purpose,created_at) VALUES(?,?,?,?,?,?)`, dev, ref, cid, id, "item:"+id, time.Now().UnixMilli())
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO media_refs(device_id,ref,conv_id,item_id,purpose,created_at) VALUES(?,?,?,?,?,?)`, dev, ref, cid, id, "item:"+id, time.Now().UnixMilli()); err != nil {
+				return
+			}
 		}
 	}
+	_ = tx.Commit()
 }
 
 type mediaRefRow struct {
