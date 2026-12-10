@@ -16,6 +16,10 @@ func init() {
 			return
 		}
 		s.h.mu.Lock()
+		if !s.currentTallyConnection(c) {
+			s.h.mu.Unlock()
+			return
+		}
 		v := tallyViewOf(s.h)
 		v.schedules = u.Devices
 		v.conn = c
