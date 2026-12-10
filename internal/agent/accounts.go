@@ -320,6 +320,17 @@ func (a *Account) statusText() string {
 }
 
 func (h *Hub) accountViews() []AccountView {
+	if f := accountViewsHook; f != nil {
+		return f(h, h.baseAccountViews())
+	}
+	return h.baseAccountViews()
+}
+
+// accountViewsHook：配對後加上帳戶目錄的欄位與只在別台登入的帳戶（sync_catalog.go 登記；持有 h.mu）
+var accountViewsHook func(h *Hub, views []AccountView) []AccountView
+
+// baseAccountViews：這台本機帳戶的畫面資料
+func (h *Hub) baseAccountViews() []AccountView {
 	out := []AccountView{}
 	for _, a := range h.accounts {
 		v := AccountView{
