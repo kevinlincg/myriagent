@@ -203,3 +203,16 @@ test('本機新草稿有文字或附件時不自動重載，空白草稿不阻�
   composer.state.attachments = []; composer.uploads.push({ state: 'uploading' });
   assert.equal(sandbox.window.myriagentBeforeReload(), false);
 });
+
+
+test('正式對話讀取截圖或附加檔案期間也不能重載', () => {
+  const { sandbox } = localBridge(async () => assert.fail('不應上傳'));
+  installReloadDrafts(sandbox, []);
+  const composer = { ta: { value: '' }, state: { attachments: [], busy: false }, uploads: [], clipboardPending: 1 };
+  sandbox.ws.allConvs = () => [{ header: { isDraft: false }, composer }];
+  assert.equal(sandbox.window.myriagentBeforeReload(), false);
+  composer.clipboardPending = 0; composer.state.busy = true;
+  assert.equal(sandbox.window.myriagentBeforeReload(), false);
+  composer.state.busy = false;
+  assert.equal(sandbox.window.myriagentBeforeReload(), true);
+});
