@@ -116,7 +116,7 @@ func TestMediaUploadRules(t *testing.T) {
 }
 
 // provenDevice：配對一台假電腦並完成 Hello／Prove，回連線、電腦 id 與長效權杖
-func provenDevice(t *testing.T, l *Local, owner *client) (*syncproto.Peer, string, string) {
+func mediaProvenDevice(t *testing.T, l *Local, owner *client) (*syncproto.Peer, string, string) {
 	t.Helper()
 	dev, token, key := pairDevice(t, l, owner)
 	p, observed := deviceDial(t, l, token)
@@ -169,7 +169,7 @@ func TestMediaDeviceAccessToken(t *testing.T) {
 	if st, _ := owner.putUpload("u1", body, true, false); st != 201 {
 		t.Fatal("上傳")
 	}
-	p, dev, chd := provenDevice(t, l, owner)
+	p, dev, chd := mediaProvenDevice(t, l, owner)
 	tok := refreshAccess(t, p)
 	path := "/api/v1/device/blobs/" + shaHex(body)
 	anon := newClient(t, l)

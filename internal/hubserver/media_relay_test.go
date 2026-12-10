@@ -52,7 +52,7 @@ func TestMediaRelayFirstByteTimeout(t *testing.T) {
 	l := startHub(t)
 	owner := newClient(t, l)
 	owner.loginChanged()
-	peer, dev, _ := provenDevice(t, l, owner)
+	peer, dev, _ := mediaProvenDevice(t, l, owner)
 	g := l.Server.gw
 	g.mu.Lock()
 	g.devices[dev].conn.hello.Features = append(g.devices[dev].conn.hello.Features, "media1")
@@ -78,7 +78,7 @@ func TestMediaRelayHeaderOnlyPutCancelled(t *testing.T) {
 	l := startHub(t)
 	owner := newClient(t, l)
 	owner.loginChanged()
-	peer, dev, _ := provenDevice(t, l, owner)
+	peer, dev, _ := mediaProvenDevice(t, l, owner)
 	token := refreshAccess(t, peer)
 	g := l.Server.gw
 	g.mu.Lock()
