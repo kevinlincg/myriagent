@@ -187,7 +187,11 @@ func checkField(k string, f field, v any) error {
 	switch f.kind {
 	case fString, fStringOpt, fAccount:
 		s, ok := v.(string)
-		if !ok || utf8.RuneCountInString(s) > MaxRemoteString {
+		limit := MaxRemoteString
+		if f.max > 0 {
+			limit = f.max
+		}
+		if !ok || utf8.RuneCountInString(s) > limit {
 			return fmt.Errorf("%s 不是字串或太長", k)
 		}
 	case fText:
@@ -319,7 +323,7 @@ func EvaluateTier(cmd map[string]any, f TierFacts, server bool) Tier {
 	switch name {
 	case "stop":
 		return tier0
-	case "cancelQueued", "skipQuestion", "rename", "resetFolder":
+	case "cancelQueued", "skipQuestion", "rename", "resetFolder", "scheduleAgent":
 		return tier1
 	case "send", "answer":
 		return agentInput(f.Mode, server)
@@ -353,7 +357,7 @@ func EvaluateTier(cmd map[string]any, f TierFacts, server bool) Tier {
 			return tier1
 		}
 		return tier2
-	case "delete", "setAccount":
+	case "delete", "setAccount", "scheduleAction", "timedSave", "timedAction":
 		return tier2
 	case "conversationCreate":
 		mode := target(str("permissionMode"), f.TargetMode, server)
