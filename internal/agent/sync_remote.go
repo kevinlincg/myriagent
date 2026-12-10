@@ -129,7 +129,7 @@ func (r *syncRemote) execute(conn *syncConn, d *syncproto.CommandDelivery) (sync
 		return rejected(d.CommandID, syncproto.CodeInvalid, ""), nil
 	}
 	lower, upper, ok := conn.clock.Bounds(time.Now())
-	v := syncproto.VerifyEnvelope(&d.Envelope, d.CommandID, hub, syncproto.EnvelopeTarget{Aud: cfg.Server, Dev: cfg.DeviceID, Conn: conn.nonceS, AcceptsDeviceKind: true}, lower, upper, ok)
+	v := syncproto.VerifyEnvelope(&d.Envelope, d.CommandID, hub, syncproto.EnvelopeTarget{Aud: cfg.Server, Dev: cfg.DeviceID, Conn: conn.nonceS, AcceptsDeviceKind: conn.features[syncproto.FeaturePeer]}, lower, upper, ok)
 	entry := map[string]any{"cid": d.CommandID}
 	if !v.OK() {
 		entry["step"], entry["code"], entry["detail"] = v.Step, v.Code, v.Detail

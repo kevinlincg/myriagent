@@ -119,3 +119,44 @@ func TestPeerRateLimit(t *testing.T) {
 		t.Fatalf("補的 20 個用完要被限：%+v", r)
 	}
 }
+
+// 回覆跟著裝置目前的已證明連線，不綁送出指令時的舊連線，也不能送到別台。
+func TestPeerReplyCurrentConnectionAndSize(t *testing.T) {
+	l := startHub(t)
+	g := l.gw
+	makeConn := func(id string) *deviceConn {
+		c := peerConn(id, syncproto.FeatureCmd, syncproto.FeaturePeer)
+		c.out = make(chan deviceOut, 4)
+		return c
+	}
+	old, current, other := makeConn("d_A"), makeConn("d_A"), makeConn("d_B")
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.devices["d_A"] = &devState{conn: old}
+	g.devices["d_B"] = &devState{conn: other}
+	defer delete(g.devices, "d_A")
+	defer delete(g.devices, "d_B")
+	g.devices["d_A"].conn = current
+	cid := syncproto.NewULID(time.Now())
+	msg := map[string]any{"type": "toast", "text": "給發起者"}
+	g.peerReply("d_A", cid, msg)
+	if len(old.out) != 0 || len(other.out) != 0 || len(current.out) != 1 {
+		t.Fatal("回覆沒有只送到 A 的目前連線")
+	}
+	x := <-current.out
+	if x.method != syncproto.MPeerReply || x.data.(syncproto.PeerReply).CommandID != cid {
+		t.Fatalf("回覆不合格：%+v", x)
+	}
+	// message 本身剛好合格，外層 commandId／message 加上去才超出上限。
+	raw, _ := json.Marshal(map[string]any{"type": "toast", "text": ""})
+	large := map[string]any{"type": "toast", "text": strings.Repeat("a", maxPeerReply-len(raw))}
+	g.peerReply("d_A", cid, large)
+	if len(current.out) != 0 {
+		t.Fatal("加上 PeerReply 外層後超大的訊息不該轉送")
+	}
+	current.proven = false
+	g.peerReply("d_A", cid, msg)
+	if len(current.out) != 0 {
+		t.Fatal("未證明連線不該收到回覆")
+	}
+}
