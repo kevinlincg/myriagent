@@ -38,6 +38,7 @@ Mac 另有一層很薄的視窗程式（WKWebView 開 agent 的網址）；Linux
     `registerProvenHook`／`registerGoneHook`、`registerGatewayTick`、`registerOutputRewriter`；持鎖情況寫在各函式的註解。
   - **資料庫結構**：只用 `registerSchema` 加 `CREATE … IF NOT EXISTS`；`schemaVersion` 在第二波只由 W2-0 改成 2 一次，其他套件不要動。
   - **側存檔而不是加欄位**：帳戶連結放 `sync/account-links.json`、對話政策放 `sync/policies.json`，不要往 `Account`／`Meta` 加欄位。
+  - **測試名稱避免撞名**：各包新增的頂層輔助函式與型別加自己的前綴（例如 `mediaProvenDevice`）；跨包共用的才放共同測試檔。獨立 worktree 通過不代表整合後沒有名稱衝突。
   - **整合測試**：每個套件自己的 `*_e2e_test.go`，重用 `sync_e2e_helpers_test.go`（`newOwner`、`pairAgent`、`browser.cmd/wait`），不要往 `TestSyncEndToEnd` 後面加。
 - 送給網頁的資料形狀在 `types.go`（照 web-protocol 第三節）；缺的欄位補在那裡。
 - 文字一律繁體中文（註解、給使用者看的訊息），風格同既有的 C#／Go 檔案。
@@ -53,8 +54,8 @@ Claude 因額度中斷後，從本機 session 與 worktree 接續，保留所有
 第二波細目與來源在 [wave2-plan.md](wave2-plan.md)。
 
 - 已整合：同步註冊接縫、CLI 熱更新、額度用完自動換帳戶、其他代理的對話匯入、電腦狀態與裝置清單、回收區與對話同步政策。
-- 收尾中：`w2-la`（邏輯帳戶／共享用量）、`w2-media`（上傳／媒體轉送／縮圖）、`w2-peer`（桌面發起遠端指令）。各包完成後再整合進 `go`。
-- 下一項：token 與排程同步，接著才是裝置間檔案傳輸、版面同步、遠端登入與協作人。
+- 本次接續已整合：`w2-la`（邏輯帳戶／共享用量）、`w2-media`（上傳／媒體轉送／縮圖）、`w2-peer`（桌面發起遠端指令）、`w2-toksched`（token 與排程同步）與 `w2-layout`（主視窗版面同步）。媒體的快取交易邊界亦已修正。
+- 尚未完成：裝置間檔案傳輸、遠端登入、協作人，以及第三波的多視窗、遠端桌面、自我更新等。
 - 已確認決策：共享用量要做；媒體用短效存取 token；hub schema 升版前先備份；電腦互控與協作人登入在真實 hub 預設關閉。
 - 推送與部署：本機 `go` 有重寫過的歷史；推送若需 `force-with-lease` 要先確認。新版 hub 部署也要先確認，部署前備份主機資料庫。
 
@@ -68,7 +69,7 @@ Claude 因額度中斷後，從本機 session 與 worktree 接續，保留所有
 | 3 | Antigravity、Grok（ACP） | Agents/Antigravity*、Agents/Grok* | 進行中 |
 | 4 | 帳戶管理：隔離帳戶、登入登出（開終端機）、現有資料夾、用量查詢與儀表板、CLI 安裝更新、健康度 | Accounts/、Usage/、Cli/、Health/ | 進行中 |
 | 5 | 排程與定時訊息（launchd／crontab）、執行列、git 狀態、背景程式、電腦狀態、檔案瀏覽與搜尋、語音通知 | Schedules/、Launch/、Git/、Background/、SystemStatus/、Files/、Speech/ | 進行中 |
-| 6 | Hub 伺服器（`myriagent hub`）＋ agent 的同步：配對、對話同步、網頁版、遠端操作、協作人、發佈；Linux systemd／macOS launchd 安裝 | MyriagentHub/、Sync/、Myriagent.Protocol/ | A ✅（配對、對話同步、網頁版即時檢視、遠端送出／核准／停止、安裝）；B（媒體、協作人、發佈、電腦狀態、排程與 token）未做 |
+| 6 | Hub 伺服器（`myriagent hub`）＋ agent 的同步：配對、對話同步、網頁版、遠端操作、協作人、發佈；Linux systemd／macOS launchd 安裝 | MyriagentHub/、Sync/、Myriagent.Protocol/ | A ✅（配對、對話同步、網頁版即時檢視、遠端送出／核准／停止、安裝）；B 已完成媒體、邏輯帳戶／共享用量、電腦狀態、排程與 token；協作人、檔案傳輸與發佈待做 |
 | 7 | Mac 視窗程式（Swift＋WKWebView）、開機自動啟動、打包簽章公證、自我更新 | UI/、Update/、Myriagent.Mac/ | 進行中 |
 | 8 | 遠端桌面、遠端執行（`myriagent remote`）、Desk（鎖定畫面支援） | RemoteDesk/、RemoteExec/、MyriagentDeskService/ | 等 6 |
 
