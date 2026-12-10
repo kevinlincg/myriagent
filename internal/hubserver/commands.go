@@ -289,6 +289,20 @@ func (g *gateway) issueFrom(o cmdOrigin, deviceID string, conv *string, cmd map[
 		g.draftRejected(draftID, text)
 		return
 	}
+	// 共享帳戶可能連到多台；簽發前依目標電腦轉成本機 id（瀏覽器已轉過的保留）。
+	if logical, _ := cmd["accountId"].(string); strings.HasPrefix(logical, "la_") {
+		local, account := g.localAccountOn(logical, deviceID)
+		if local == "" || account == nil {
+			g.resultToOrigin(o, "rejected", syncproto.CodeInvalid, "那台電腦沒有這個帳戶", nil)
+			return
+		}
+		mapped := make(map[string]any, len(cmd))
+		for key, value := range cmd {
+			mapped[key] = value
+		}
+		mapped["accountId"] = local
+		cmd = mapped
+	}
 	issuer := syncproto.Issuer{Kind: syncproto.IssuerBrowser}
 	if o.bc != nil {
 		issuer.Label = o.bc.label

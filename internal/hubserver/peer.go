@@ -12,7 +12,7 @@ import (
 // 電腦對電腦的遠端操作（sync-protocol 14.7，peer1）：桌面經自己的裝置連線送 PeerCmd，伺服器像瀏覽器的 Cmd 一樣解析、檢查、簽信封
 // （issuer {kind:"device", label}）轉給目標電腦，結果、輸出與 toast 以 PeerReply 送回發起電腦最新的連線。
 // 安全決定（擁有者）：預設關閉（hub.json 的 peerControl）；關閉時一律回 disabled。目標電腦自己的遠端政策（Off／View／Control）照舊有效。
-// 不做：conversationCreate（遠端草稿）、副本；setAccount 要等邏輯帳戶對應，這裡回 not_available。
+// 不做：conversationCreate（遠端草稿）、副本。帳戶對應在 issueFrom 依目標電腦轉換。
 
 const (
 	peerRate       = 20.0 // 每台電腦每秒 20 次、突發 50（同瀏覽器的 Cmd）
@@ -136,7 +136,7 @@ func (g *gateway) handlePeerCmd(c *deviceConn, data json.RawMessage) syncproto.P
 	}
 	name, _ := cmd["cmd"].(string)
 	spec, ok := syncproto.LookupCommand(name)
-	if !ok || name == "conversationCreate" || name == "setAccount" {
+	if !ok || name == "conversationCreate" {
 		return fail(syncproto.PeerErrNotAvailable)
 	}
 	projected, _ := syncproto.Project(cmd)
