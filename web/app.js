@@ -592,7 +592,9 @@ function handle(m) {
   if (HELD_WHILE_DRAGGING.has(m.type) && ws.tabDragActive()) { heldWhileDragging.set(m.type, m); return; }
   const id = m.conversationId;
   switch (m.type) {
-    case 'init': liveRv.clear(); heldWhileDragging.clear(); remoteDesk.onReconnect(); onInit(m); break;
+    case 'init': liveRv.clear(); heldWhileDragging.clear(); remoteDesk.onReconnect(); onInit(m);
+      if (typeof m.layoutSyncRequest === 'string') post({ cmd: 'layoutReady', requestId: m.layoutSyncRequest });
+      break;
     case 'accounts':
       setAccounts(m.accounts);
       refreshQuickChat();

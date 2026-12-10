@@ -9,8 +9,9 @@ import (
 // Settings：settings.json 的內容（docs/web-protocol.md 的 Settings）。以 map 存，送給網頁時補上預設值。
 // Layout 另外放（網頁擁有、宿主只負責保存）。
 type Settings struct {
-	Values map[string]any `json:"values"`
-	Layout any            `json:"layout"`
+	LayoutBackup *layoutBackup  `json:"layoutBackup,omitempty"`
+	Values       map[string]any `json:"values"`
+	Layout       any            `json:"layout"`
 	// 每個帳戶上次選的模型（setOption model 記下的）
 	LastModel map[string]string `json:"lastModel"`
 	// 新對話預設用的帳戶（上次用的）

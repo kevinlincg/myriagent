@@ -303,6 +303,10 @@ func (g *gateway) issueFrom(o cmdOrigin, deviceID string, conv *string, cmd map[
 		mapped["accountId"] = local
 		cmd = mapped
 	}
+	if name, _ := cmd["cmd"].(string); requiredDeviceFeature(name) != "" && !connAllows(d.conn, requiredDeviceFeature(name)) {
+		g.resultToOrigin(o, "rejected", syncproto.CodeUnsupported, "那台電腦的版本太舊，還不支援這個動作", nil)
+		return
+	}
 	issuer := syncproto.Issuer{Kind: syncproto.IssuerBrowser}
 	if o.bc != nil {
 		issuer.Label = o.bc.label
