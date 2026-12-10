@@ -321,3 +321,16 @@ func TestMediaRemoteSendKeepsLocalAttachments(t *testing.T) {
 		t.Fatal("遠端語音不能取走本機待送附件")
 	}
 }
+
+func TestMediaFileChangedDuringRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.txt")
+	_ = os.WriteFile(path, []byte("short"), 0600)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, _, err := readRemoteFile(f, 50); err == nil {
+		t.Fatal("檔案在stat後被縮短不能以舊長度切片")
+	}
+}
