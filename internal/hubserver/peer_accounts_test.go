@@ -33,6 +33,9 @@ func TestPeerSetAccountMapsOnTargetDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	logical := g.cat().linkOf(a, "accountA").logical
+	if local := g.scheduleLocalAccount(logical, b); local != "accountB" {
+		t.Fatal("共享帳戶的排程選錯電腦", local)
+	}
 	g.mu.Unlock()
 	result := peerCall(t, g, ca, map[string]any{"cmd": "setAccount", "conversationId": conv, "accountId": logical})
 	if !result.Accepted {

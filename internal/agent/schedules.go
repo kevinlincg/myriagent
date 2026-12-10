@@ -851,6 +851,7 @@ func (h *Hub) schedulesMsg() map[string]any {
 
 // postSchedules 送給這台的完整視窗（彈出視窗不送）；force＝內容沒變也送（狀態改了：讀取中、快速操作中）
 func (h *Hub) postSchedules(force bool) {
+	h.signalTallySync(true)
 	s := h.sched
 	if s == nil {
 		return
@@ -922,7 +923,7 @@ func (h *Hub) renderSchedules() map[string]any {
 		"entries": entries, "failing": failing, "autoDiagnose": h.scheduleAutoDiagnoseOn(), "accountId": accountID,
 		"timed": h.renderTimed(),
 		// 其他電腦最後回報的（多電腦同步，workstream 6）；還沒接上是空的
-		"devices": []any{},
+		"devices": h.otherScheduleViews(),
 	}
 }
 

@@ -169,6 +169,7 @@ func (h *Hub) tokensView(now time.Time) map[string]any {
 			"month": t.sum(a.ID, now, 30),
 		}
 	}
+	h.decorateTokens(accounts, now)
 	return map[string]any{"day": dayKey(now), "accounts": accounts}
 }
 
@@ -188,6 +189,7 @@ func (h *Hub) recordTokenUsage(accountID, model string, d tokenDelta) {
 	h.tally().add(accountID, time.Now(), d)
 	h.segments().addTokens(accountID, model, d)
 	h.scheduleTokensPush()
+	h.signalTallySync(false)
 }
 
 // scheduleTokensPush：同一段時間的多筆合併成一次送出（最多每 200 毫秒一次）
