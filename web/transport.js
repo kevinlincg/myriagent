@@ -20,7 +20,7 @@ export const available = kind !== 'none';
  */
 export function post(msg) {
   if (wv) {
-    wv.postMessage(msg);
+    if (wv.postMessage(msg) === false) return null;
     return msg && typeof msg.commandId === 'string' && msg.commandId ? msg.commandId : undefined;
   }
   if (hub) return hub.post(msg);
@@ -40,8 +40,7 @@ export function newId() {
 export function postWithFiles(msg, files) {
   if (wv && typeof wv.postMessageWithAdditionalObjects === 'function') {
     try {
-      wv.postMessageWithAdditionalObjects(msg, files);
-      return true;
+      return wv.postMessageWithAdditionalObjects(msg, files) !== false;
     } catch {
       return false;
     }

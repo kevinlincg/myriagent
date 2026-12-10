@@ -7,6 +7,8 @@
   var queue = [];
   var ws = null;
   var everOpen = false;
+  var uploadToken = null;
+  var pendingUploads = Object.create(null);
 
   function url() {
     return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
@@ -30,11 +32,13 @@
     sock.onmessage = function (e) {
       var data;
       try { data = JSON.parse(e.data); } catch (err) { return; }
+      if (data && data.type === 'localBridge') { uploadToken = data.uploadToken || null; return; }
       if (data && data.type === 'nativeNotify') { nativeNotify(data); return; }
       deliver(data);
     };
     sock.onclose = function () {
       ws = null;
+      uploadToken = null;
       setTimeout(connect, 2000);
     };
   }
@@ -57,9 +61,32 @@
 
   window.chrome = window.chrome || {};
   window.chrome.webview = {
+    localFileUploads: true,
     postMessage: function (msg) {
+      if (msg && msg.cmd === 'send' && pendingUploads[msg.conversationId]) {
+        deliver({ type: 'toast', level: 'error', text: '附件還在上傳中，請稍候再送出' });
+        return false;
+      }
       if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
       else queue.push(msg);
+    },
+    // File 沒有磁碟路徑時直接傳內容；伺服器只接受目前這個檢視的附件上傳。
+    postMessageWithAdditionalObjects: function (msg, files) {
+      if (!msg || msg.cmd !== 'addFiles' || !uploadToken || !ws || ws.readyState !== 1) return false;
+      var list = Array.from(files || []);
+      if (!list.length || list.length > 20) return false;
+      var body = new FormData();
+      body.append('command', JSON.stringify({ cmd: 'addFiles', conversationId: msg.conversationId, fileCount: list.length }));
+      for (var i = 0; i < list.length; i++) body.append('files', list[i], list[i].name || '附件');
+      var id = msg.conversationId;
+      pendingUploads[id] = (pendingUploads[id] || 0) + 1;
+      Promise.resolve().then(function () { return fetch('/local-upload', { method: 'POST', credentials: 'same-origin', headers: { 'X-Myriagent-Upload': uploadToken }, body: body }); })
+        .then(function (response) {
+          return response.json().then(function (result) { if (!response.ok) throw new Error(result.error || '檔案上傳失敗'); });
+        })
+        .catch(function (err) { deliver({ type: 'toast', level: 'error', text: '附加檔案失敗：' + (err.message || '連線中斷') }); })
+        .finally(function () { if (--pendingUploads[id] === 0) delete pendingUploads[id]; });
+      return true;
     },
     addEventListener: function (type, fn) { if (type === 'message' && typeof fn === 'function') listeners.push(fn); },
     removeEventListener: function (type, fn) {
