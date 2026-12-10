@@ -206,11 +206,21 @@ func TestMediaCredentialScan(t *testing.T) {
 	}
 	root := t.TempDir()
 	p := filepath.Join(root, "public.txt")
-	_ = os.WriteFile(p, []byte("這是公開報告\n"), 0600)
-	f, _ := os.Open(p)
+	public := []byte("這是公開報告\n")
+	if err := os.WriteFile(p, public, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer f.Close()
-	if _, text, err := readRemoteFile(f, 22); err != nil || !text {
+	if data, text, err := readRemoteFile(f, int64(len(public))); err != nil || !text || !bytes.Equal(data, public) {
 		t.Fatalf("公開文字 %v %v", text, err)
+	}
+	// 宣告大小大於實際內容時，視為讀取中被截短，不能把不完整內容當成功。
+	if _, _, err := readRemoteFile(f, int64(len(public))+1); err != io.ErrUnexpectedEOF {
+		t.Fatalf("截短檔案應拒絕：%v", err)
 	}
 }
 
