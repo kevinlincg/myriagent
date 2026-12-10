@@ -88,6 +88,13 @@ func (h *Hub) sendExplicitSteer(v *View, c *Conv, text string) {
 			}
 			return
 		}
+		if c.proc != p || p.threadID != thread || c.Meta.SessionID != thread {
+			// RPC 已確認送達先前脈絡；不能寫進清除後的新脈絡，也不能當成未送出誘發重送。
+			reason := "先前輪次已接受這則引導；目前已切換對話脈絡，請勿重送"
+			h.sendTo(v, map[string]any{"type": "sendAccepted", "conversationId": c.Meta.ID, "text": text, "html": renderUserText(text), "reason": reason})
+			h.toastLevel(v, reason, "info")
+			return
+		}
 		it := c.addItem("User")
 		it.Text, it.HTML = text, renderUserText(text)
 		c.Meta.UpdatedAt = nowMs()
