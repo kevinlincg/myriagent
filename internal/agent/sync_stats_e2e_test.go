@@ -216,16 +216,17 @@ func TestStatsUpdateRejectsBadMessages(t *testing.T) {
 	h, _ := newTestHub(t)
 	s := &syncer{h: h}
 	f := syncMsgHandlers[syncproto.MStatsUpdate]
+	conn := &syncConn{features: map[string]bool{syncproto.FeatureStat1: true}}
 	if f == nil {
 		t.Fatal("StatsUpdate 沒登記")
 	}
-	f(s, nil, []byte(`{"devices":[{"deviceId":"nope","seq":1,"ageMs":1,"stats":{}}]}`))
-	f(s, nil, []byte(`{"devices":[{"deviceId":"`+syncproto.NewDeviceID()+`","seq":1,"ageMs":1,"stats":{"cpu":500,"memUsed":1,"memTotal":2,"disks":[],"netRx":0,"netTx":0}}]}`))
+	f(s, conn, []byte(`{"devices":[{"deviceId":"nope","seq":1,"ageMs":1,"stats":{}}]}`))
+	f(s, conn, []byte(`{"devices":[{"deviceId":"`+syncproto.NewDeviceID()+`","seq":1,"ageMs":1,"stats":{"cpu":500,"memUsed":1,"memTotal":2,"disks":[],"netRx":0,"netTx":0}}]}`))
 	if statsReceived(h) != 0 {
 		t.Fatal("不合格的 StatsUpdate 不能收")
 	}
 	good := `{"devices":[{"deviceId":"` + syncproto.NewDeviceID() + `","seq":1,"ageMs":1,"stats":{"cpu":5,"memUsed":1,"memTotal":2,"disks":[],"netRx":0,"netTx":0}}]}`
-	f(s, nil, []byte(good))
+	f(s, conn, []byte(good))
 	if statsReceived(h) != 1 {
 		t.Fatal("合格的要收")
 	}

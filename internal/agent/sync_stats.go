@@ -72,6 +72,9 @@ func registerStatsXfers(f func(h *Hub) []syncproto.XferStats) {
 
 func init() {
 	registerSyncMsg(syncproto.MStatsUpdate, func(s *syncer, conn *syncConn, data json.RawMessage) {
+		if !conn.features[syncproto.FeatureStat1] {
+			return
+		}
 		var u syncproto.StatsUpdate
 		if json.Unmarshal(data, &u) != nil {
 			log.Printf("同步：StatsUpdate 格式不對，略過")
@@ -141,6 +144,14 @@ func (s *syncer) statsLoop(ctx context.Context, conn *syncConn) {
 		st.mu.Unlock()
 		s.rosterOffline()
 	}()
+	// 舊伺服器未支援 stat1 時只維持名冊生命週期，不取樣、不送未知指令。
+	if !conn.features[syncproto.FeatureStat1] {
+		select {
+		case <-ctx.Done():
+		case <-conn.peer.Done():
+		}
+		return
+	}
 	invalidLogged := false
 	var wait time.Duration // 第一次立刻送
 	for {
@@ -180,7 +191,7 @@ func (s *syncer) statsLoop(ctx context.Context, conn *syncConn) {
 		if err != nil {
 			if code := syncproto.ErrorCode(err); code != "" {
 				// 伺服器拒收：可丟的即時資料，不重連，照沒人在看的間隔再試
-				log.Printf("同步：伺服器拒收這台電腦的狀態（%s）", code)
+				log.Printf("同步：伺服器拒收這台電腦的即時狀態 StatsPublish（%s）", code)
 				wait = statsIdleEvery
 				continue
 			}
