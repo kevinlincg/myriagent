@@ -23,6 +23,30 @@ func TestSendModeQueueThenExplicitClaudeSteer(t *testing.T) {
 	})
 }
 
+func TestSendModeHeaderAdvertisesChoiceIndependentlyOfSteer(t *testing.T) {
+	h, _ := newTestHub(t)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, provider := range []string{"Claude", "Codex", "Antigravity", "Grok"} {
+		c := &Conv{Meta: ConvMeta{ID: "c1111111111111111", Provider: provider}}
+		data, err := json.Marshal(h.header(c))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire map[string]any
+		if err := json.Unmarshal(data, &wire); err != nil {
+			t.Fatal(err)
+		}
+		if wire["explicitSendModes"] != true {
+			t.Fatalf("%s 未告知網頁或遠端可選送出方式：%s", provider, data)
+		}
+		wantSteer := provider == "Claude" || provider == "Codex"
+		if wire["steer"] != wantSteer {
+			t.Fatalf("%s 的選擇能力不能冒充代理引導能力：%s", provider, data)
+		}
+	}
+}
+
 func TestSendModeSteerRejectsWithoutTakingAttachments(t *testing.T) {
 	h, tv, _ := newOpsHub(t)
 	id := startToolTurn(t, h, tv)

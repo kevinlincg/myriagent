@@ -260,7 +260,8 @@ func (h *Hub) header(c *Conv) Header {
 		Models: []Option{defaultModelOption}, Commands: []Command{}, WorkingDirectory: c.workDir(h), CustomFolder: c.Meta.CustomFolder,
 		RecentFolders: append([]string{}, h.settings.RecentFolders...), IsDraft: c.Meta.IsDraft, Running: c.running,
 		Steer: h.provider(c) != nil && h.provider(c).Steer(), AccountMissing: a == nil,
-		AccountDelegate: false,
+		ExplicitSendModes: true,
+		AccountDelegate:   false,
 	}
 	if a != nil {
 		hd.Models = a.modelOptions()

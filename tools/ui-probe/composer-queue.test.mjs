@@ -158,6 +158,36 @@ test('新模式限同bundle本機橋接，舊遠端不送未知欄位', () => {
   assert.equal(explicitSendModes.call({ isReplica: () => false }), false);
 });
 
+test('送出方式依對話主機能力開放，網頁與遠端副本不受本機上傳旗標限制', () => {
+  for (const isHub of [false, true]) {
+    for (const replica of [false, true]) {
+      const { explicitSendModes } = methods('explicitSendModes', 'chooseSendMode', { window: {}, isHub });
+      const cp = { header: { explicitSendModes: true }, isReplica: () => replica };
+      assert.equal(explicitSendModes.call(cp), true);
+      cp.header = {};
+      assert.equal(explicitSendModes.call(cp), false);
+      cp.header = { explicitSendModes: false };
+      assert.equal(explicitSendModes.call(cp), false);
+    }
+  }
+});
+
+test('網頁連線依主機能力顯示選擇，選引導才送出且不改為排隊', () => {
+  const { composer, dialogs } = harness();
+  const { explicitSendModes } = methods('explicitSendModes', 'chooseSendMode', { window: {}, isHub: true });
+  const { send } = methods('send', 'continueText', { toast() {}, rememberInput() {}, noteSent() {}, idleNav: () => ({}) });
+  const calls = [];
+  Object.assign(composer, { send, explicitSendModes, header: { explicitSendModes: true }, isReplica: () => true,
+    clipboardPending: 0, voice: { endDictation() {} }, queuePaused: () => false, runningNow: () => true,
+    holdForCacheWarning: () => false, dispatch: (...args) => { calls.push(args); return true; },
+    conv: { id: 'c1', stickToBottom() {} }, sendFx() {}, autosize() {}, updateSend() {}, draftSync: { flush() {} }, closeSuggest() {} });
+  composer.send();
+  assert.equal(calls.length, 0);
+  assert.equal(dialogs.length, 1);
+  dialogs[0].opts.footer[2].click();
+  assert.deepEqual(calls, [['現有草稿', [], 'steer']]);
+});
+
 
 test('舊輪次已接受的ACK只清除送出中，不恢復文字或重送至新輪次', () => {
   const app = readFileSync(new URL('../../web/app.js', import.meta.url), 'utf8');
