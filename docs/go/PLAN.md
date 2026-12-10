@@ -71,3 +71,11 @@ Claude 因額度中斷後，從本機 session 與 worktree 接續，保留所有
 | 6 | Hub 伺服器（`myriagent hub`）＋ agent 的同步：配對、對話同步、網頁版、遠端操作、協作人、發佈；Linux systemd／macOS launchd 安裝 | MyriagentHub/、Sync/、Myriagent.Protocol/ | A ✅（配對、對話同步、網頁版即時檢視、遠端送出／核准／停止、安裝）；B（媒體、協作人、發佈、電腦狀態、排程與 token）未做 |
 | 7 | Mac 視窗程式（Swift＋WKWebView）、開機自動啟動、打包簽章公證、自我更新 | UI/、Update/、Myriagent.Mac/ | 進行中 |
 | 8 | 遠端桌面、遠端執行（`myriagent remote`）、Desk（鎖定畫面支援） | RemoteDesk/、RemoteExec/、MyriagentDeskService/ | 等 6 |
+
+### 版面同步（Go 的單視窗版本）
+
+`deviceLayout` 匯出主視窗的窗格與正式對話分頁，草稿與臨時對話不發布。
+`layoutApply`／`layoutRestore` 先向網頁要未送出文字、保存上一份版面，再以 `init` 重建工作區。
+Go 的 `init.layoutSyncRequest` 是這次重建的識別，網頁在套用 `init` 後送 `layoutReady {requestId}`；確認前不收舊頁面的 `layout`，最多保留 30 秒。
+有文字或附件的草稿會列在 `restoredDrafts`，並立即補送完整 `conversation`。
+目前只取來源的第一個視窗；其他電腦的對話副本尚未移植，這台無法對應的分頁會略過，窗格排列仍會套用。
