@@ -128,6 +128,7 @@ test('Ctrl+N與窗格入口走自動選帳戶，帳戶卡加號仍為明確手�
   const sidebar = readFileSync(new URL('../../web/sidebar.js', import.meta.url), 'utf8');
   assert.match(app, /ws\.newAutoConversation\(\)/);
   assert.match(source, /p\.newBtn = iconButton\([^\n]+newAutoConversation\(null, p\.id\)/);
-  assert.match(sidebar, /ws\.newConversation\(card\.dataset\.key\)/);
+  assert.match(sidebar, /const accountIdOf = \(\) => card\.dataset\.accountId \|\| card\.dataset\.key/);
+  assert.match(sidebar, /ws\.newConversation\(accountIdOf\(\), undefined, undefined, isHub \? devId : null\)/);
   assert.match(sidebar, /text: '自動開新對話'/);
 });
