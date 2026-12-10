@@ -289,6 +289,16 @@ func (g *gateway) issueFrom(o cmdOrigin, deviceID string, conv *string, cmd map[
 		g.draftRejected(draftID, text)
 		return
 	}
+	// 所有發起者都必須在簽發前驗證上傳，PeerCmd 不能略過瀏覽器的檢查。
+	if raw, ok := cmd["uploads"]; ok && raw != nil {
+		claims, err := syncproto.ParseUploadClaims(raw)
+		name, _ := cmd["cmd"].(string)
+		if err != nil || name == "voiceMessage" && len(claims) != 1 || !mediaOf(g.s).uploads.tryVerify(claims) {
+			g.resultToOrigin(o, "rejected", syncproto.CodeInvalid, uploadsMissingText, nil)
+			g.draftRejected(draftID, text)
+			return
+		}
+	}
 	// 共享帳戶可能連到多台；簽發前依目標電腦轉成本機 id（瀏覽器已轉過的保留）。
 	if logical, _ := cmd["accountId"].(string); strings.HasPrefix(logical, "la_") {
 		local, account := g.localAccountOn(logical, deviceID)
