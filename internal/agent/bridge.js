@@ -8,6 +8,7 @@
   var ws = null;
   var everOpen = false;
   var disconnectNotice = false;
+  var reconnectPaused = false;
   var uploadToken = null;
   var pendingUploads = Object.create(null);
 
@@ -25,7 +26,15 @@
     var sock = new WebSocket(url());
     ws = sock;
     sock.onopen = function () {
-      if (everOpen) { location.reload(); return; }
+      if (everOpen) {
+        reconnectPaused = true;
+        // 重載前保存斷線期間打的字；存不下時留在原頁，讓使用者先複製草稿。
+        var saved = false;
+        try { saved = typeof window.myriagentBeforeReload === 'function' && window.myriagentBeforeReload() === true; } catch (e) { console.error(e); }
+        if (saved) location.reload();
+        else deliver({ type: 'toast', level: 'error', text: '無法保存草稿，已暫停自動重載；請先複製輸入框文字，再重新開啟視窗' });
+        return;
+      }
       everOpen = true;
       var pending = queue.splice(0);
       for (var i = 0; i < pending.length; i++) sock.send(JSON.stringify(pending[i]));
@@ -68,7 +77,7 @@
         deliver({ type: 'toast', level: 'error', text: '附件還在上傳中，請稍候再送出' });
         return false;
       }
-      if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+      if (ws && ws.readyState === 1 && !reconnectPaused) ws.send(JSON.stringify(msg));
       else if (!everOpen) queue.push(msg);
       else {
         // 重連後會重載頁面，這時排入佇列的指令不會再送出；回 false 讓輸入框保留文字。
@@ -81,7 +90,7 @@
     },
     // File 沒有磁碟路徑時直接傳內容；伺服器只接受目前這個檢視的附件上傳。
     postMessageWithAdditionalObjects: function (msg, files) {
-      if (!msg || msg.cmd !== 'addFiles' || !uploadToken || !ws || ws.readyState !== 1) return false;
+      if (!msg || msg.cmd !== 'addFiles' || !uploadToken || !ws || ws.readyState !== 1 || reconnectPaused) return false;
       var list = Array.from(files || []);
       if (!list.length || list.length > 20) return false;
       var body = new FormData();
