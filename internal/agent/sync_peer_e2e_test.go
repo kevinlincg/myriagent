@@ -131,7 +131,7 @@ func TestPeerEndToEnd(t *testing.T) {
 	if direct.Accepted || direct.Error != "disabled" || direct.CommandID != cid0 {
 		t.Fatalf("預設要 disabled：%+v", direct)
 	}
-	if res, _ := rename("不該改"); res["state"] != "rejected" || res["code"] != "unsupported" || !strings.Contains(res["message"].(string), "沒有開放") {
+	if res, _ := rename("不該改"); res["state"] != "rejected" || res["code"] != "disabled" || !strings.Contains(res["message"].(string), "沒有開放") {
 		t.Fatalf("關閉時的結果：%v", res)
 	}
 	r.tvA.wait("toast", func(m map[string]any) bool {
@@ -232,5 +232,44 @@ func TestPeerInterceptScope(t *testing.T) {
 	}
 	if _, ok := peerForwardable(h, "d_OWN", map[string]any{"cmd": "conversationCreate", "deviceId": "d_OTHER", "commandId": cid}); ok {
 		t.Fatal("conversationCreate 不在範圍")
+	}
+}
+
+// device 發起者只在這條連線協商出 peer1 才能接受；不能只看程式本身支援。
+func TestPeerIssuerRequiresNegotiation(t *testing.T) {
+	f := newRemoteFixture(t)
+	cmd := map[string]any{"cmd": "rename", "conversationId": f.conv, "title": "另一台改名"}
+	makeDelivery := func() *syncproto.CommandDelivery {
+		return f.envelope(f.hub, syncproto.NewULID(time.Now()), cmd, func(b *syncproto.EnvelopeBody) {
+			b.Issuer = syncproto.Issuer{Kind: syncproto.IssuerDevice, Label: "另一台"}
+		})
+	}
+	if res, _ := f.s.rem.execute(f.conn, makeDelivery()); res.State != "rejected" {
+		t.Fatalf("沒有協商 peer1 卻接受 device：%+v", res)
+	}
+	f.conn.features = map[string]bool{syncproto.FeaturePeer: true}
+	if res, _ := f.s.rem.execute(f.conn, makeDelivery()); res.State != "done" {
+		t.Fatalf("協商 peer1 後應該接受：%+v", res)
+	}
+}
+
+func TestPeerTransportNotSent(t *testing.T) {
+	for _, oldHub := range []bool{false, true} {
+		t.Run(map[bool]string{false: "沒有連線", true: "沒有協商peer1"}[oldHub], func(t *testing.T) {
+			h, tv := newTestHub(t)
+			s := &syncer{h: h}
+			if oldHub {
+				// 沒有 peer 也不會呼叫網路：不支援功能時必須先攔住。
+				s.conn = &syncConn{}
+			}
+			cid := syncproto.NewULID(time.Now())
+			st := peerOf(h)
+			st.m[cid] = &peerPending{view: tv.v, cmd: "rename", at: time.Now()}
+			s.submitPeer(tv.v, cid, map[string]any{"cmd": "rename"})
+			res := tv.wait("沒有送出的結果", func(m map[string]any) bool { return m["type"] == "commandResult" && m["commandId"] == cid })
+			if res["code"] != "not_sent" || res["origin"] != "transport" || res["state"] != "rejected" {
+				t.Fatalf("不合協定的合成結果：%v", res)
+			}
+		})
 	}
 }

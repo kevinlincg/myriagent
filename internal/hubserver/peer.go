@@ -187,9 +187,15 @@ func (g *gateway) peerReply(deviceID, cid string, msg map[string]any) {
 	if d == nil || !connAllows(d.conn, syncproto.FeaturePeer) {
 		return
 	}
+	reply := syncproto.PeerReply{CommandID: cid}
 	raw, err := json.Marshal(msg)
-	if err != nil || len(raw) > maxPeerReply {
+	if err != nil {
 		return
 	}
-	d.conn.enqueue(syncproto.MPeerReply, syncproto.PeerReply{CommandID: cid, Message: raw})
+	reply.Message = raw
+	encoded, err := json.Marshal(reply)
+	if err != nil || len(encoded) > maxPeerReply {
+		return
+	}
+	d.conn.enqueue(syncproto.MPeerReply, reply)
 }

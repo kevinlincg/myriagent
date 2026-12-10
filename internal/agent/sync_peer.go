@@ -130,7 +130,7 @@ func peerFailure(errCode string) (code, msg string) {
 		return syncproto.CodeUnsupported, "這個動作不能對其他電腦做"
 	case syncproto.PeerErrInvalid:
 		return syncproto.CodeInvalid, "指令不合格，或目標就是這台電腦（請直接在這台操作）"
-	case "offline":
+	case "not_sent", "offline":
 		return syncproto.CodeOffline, "這台目前沒有連線到 Hub"
 	}
 	return syncproto.CodeOffline, "Hub 暫時不能處理，請稍後再試"
@@ -141,14 +141,17 @@ func (s *syncer) submitPeer(v *View, cid string, body map[string]any) {
 	conn := s.conn
 	s.mu.Unlock()
 	fail := func(errCode string) {
-		code, msg := peerFailure(errCode)
-		r, _ := json.Marshal(map[string]any{"type": "commandResult", "commandId": cid, "state": "rejected", "code": code, "message": msg, "tier": nil})
+		_, msg := peerFailure(errCode)
+		if errCode == "" {
+			errCode = syncproto.CodeInvalid
+		}
+		r, _ := json.Marshal(map[string]any{"type": "commandResult", "commandId": cid, "state": "rejected", "code": errCode, "message": msg, "tier": nil, "origin": "transport"})
 		s.deliverPeer(cid, r)
 		t, _ := json.Marshal(map[string]any{"type": "toast", "level": "error", "text": msg})
 		s.deliverPeer(cid, t)
 	}
-	if conn == nil {
-		fail("offline")
+	if conn == nil || !conn.features[syncproto.FeaturePeer] {
+		fail("not_sent")
 		return
 	}
 	var res syncproto.PeerCmdResult
@@ -158,9 +161,8 @@ func (s *syncer) submitPeer(v *View, cid string, body map[string]any) {
 		if code := syncproto.ErrorCode(err); code == "invalid" {
 			// 舊版伺服器不認得這個方法
 			fail(syncproto.PeerErrNotAvailable)
-		} else {
-			fail("offline")
 		}
+		// 連線失敗時伺服器可能已執行，留待網頁等結果；不能謊報沒有送出。
 		return
 	}
 	if !res.Accepted {
