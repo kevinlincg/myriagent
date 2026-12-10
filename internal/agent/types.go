@@ -158,6 +158,7 @@ type Header struct {
 	IsDraft               bool      `json:"isDraft"`
 	Running               bool      `json:"running"`
 	Steer                 bool      `json:"steer"`
+	ExplicitSendModes     bool      `json:"explicitSendModes,omitempty"` // 主機接受明確排隊／引導，與連線或上傳方式無關。
 	Status                *string   `json:"status"`
 	Titling               bool      `json:"titling"`
 	StartedAt             *int64    `json:"startedAt"`

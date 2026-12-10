@@ -829,8 +829,9 @@ export class Composer {
     setText(e.status, (m.error || m.reason || '無法修改這則排隊訊息') + '；修改的文字仍在這裡，可先複製。');
   }
 
-  /** 同一份 Mac／本機橋接同時提供新指令，舊遠端主機不保證認得模式。 */
+  /** 依目前對話主機宣告能力；舊主機只沿用同一份本機橋接的相容判斷。 */
   explicitSendModes() {
+    if (typeof this.header?.explicitSendModes === 'boolean') return this.header.explicitSendModes;
     return !isHub && !this.isReplica() && window.chrome?.webview?.localFileUploads === true;
   }
 
