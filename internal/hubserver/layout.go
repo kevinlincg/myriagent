@@ -29,6 +29,8 @@ func init() {
 // 每個 Device 指令都必須由目標電腦協商對應功能，瀏覽器與桌面共用。
 func requiredDeviceFeature(cmd string) string {
 	switch cmd {
+	case "removeAttachment":
+		return syncproto.FeatureAtt
 	case "deviceLayout":
 		return syncproto.FeatureLayout
 	case "scheduleAction", "scheduleAgent":
