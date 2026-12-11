@@ -174,6 +174,9 @@ func (s *syncer) statsLoop(ctx context.Context, conn *syncConn) {
 		}
 		watching := h.monitorWatching()
 		ds := syncproto.FromSysstat(h.statsSample())
+		h.mu.Lock()
+		ds.Hardware = h.hardwareWorkLocked(ds.Hardware)
+		h.mu.Unlock()
 		st.mu.Lock()
 		ds.RttMs = st.rtt
 		st.mu.Unlock()
