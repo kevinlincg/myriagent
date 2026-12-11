@@ -1,6 +1,6 @@
 // Package sysstat 讀這台電腦的狀態（電腦狀態面板的 deviceStats；C# 的 SystemStatus/NativeStats、NetworkTotals 與 Protocol 的 DeviceStatsSampler）：
 // CPU 使用率、記憶體、磁碟、網路速率、CPU 名稱、開機時間。不用 cgo：Linux 讀 /proc，macOS 用 sysctl 與 libSystem（internal/darwinlibc）。
-// 顯示卡與 CPU 溫度 macOS／Linux 沒有便宜又通用的讀法，先不提供（面板上那兩格不顯示）
+// 額外感測器由 hardwareCache 在背景採集，缺值保留 nil。
 package sysstat
 
 import (
@@ -37,6 +37,8 @@ type Disk struct {
 
 // Stats：一次取樣（stat1 的 DeviceStats；延遲 rttMs 由同步量，這裡沒有）
 type Stats struct {
+	Hardware *Hardware
+
 	CPU       float64
 	MemUsed   int64
 	MemTotal  int64
@@ -153,7 +155,7 @@ func (s *Sampler) Sample() Stats {
 	now := time.Now()
 	elapsed := now.Sub(s.prevAt)
 	s.prevAt = now
-	st := Stats{Cores: runtime.NumCPU(), CPUName: s.cpuName, Disks: readDisks()}
+	st := Stats{Hardware: sharedHardware.sample(), Cores: runtime.NumCPU(), CPUName: s.cpuName, Disks: readDisks()}
 	if c, ok := readCPUTimes(); ok {
 		if s.prevCPU != nil {
 			if p, ok := CPUPercent(*s.prevCPU, c); ok {

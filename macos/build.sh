@@ -31,6 +31,12 @@ for arch in x86_64 arm64; do
 done
 lipo -create -output "$APP/Contents/MacOS/Clode Myriagent" "$TMP/shell-x86_64" "$TMP/shell-arm64"
 
+echo "== 硬體感測器"
+for arch in x86_64 arm64; do
+  swiftc -O -target "$arch-apple-macos13.0" -o "$TMP/sensors-$arch" macos/sensors.swift
+done
+lipo -create -output "$APP/Contents/MacOS/myriagent-sensors" "$TMP/sensors-x86_64" "$TMP/sensors-arm64"
+
 echo "== Info.plist 與圖示"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" macos/Info.plist > "$APP/Contents/Info.plist"
 ICONSET="$TMP/AppIcon.iconset"
@@ -45,6 +51,7 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
 echo "== 簽章"
 if [ -n "${SIGN_IDENTITY:-}" ]; then
+  codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP/Contents/MacOS/myriagent-sensors"
   # 內層先簽（agent），再簽整個 app；hardened runtime 是公證的條件
   codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP/Contents/MacOS/myriagent"
   codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"

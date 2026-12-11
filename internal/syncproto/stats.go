@@ -70,6 +70,8 @@ func StatsPublishInterval(watched bool) time.Duration {
 // CPU 是全部核心的平均使用率（0～100）；記憶體、磁碟是位元組；NetRx／NetTx 是每秒位元組；
 // RttMs 是這台和伺服器上一次 StatsPublish 的往返時間；GPU 與溫度 macOS／Linux 讀不到時省略
 type DeviceStats struct {
+	Hardware *sysstat.Hardware `json:"hardware,omitempty"`
+
 	CPU           float64     `json:"cpu"`
 	MemUsed       int64       `json:"memUsed"`
 	MemTotal      int64       `json:"memTotal"`
@@ -159,6 +161,9 @@ func finite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
 
 // CheckStats：格式與範圍（伺服器收件、電腦收 StatsUpdate 共用）；回空字串＝合格，否則是說明
 func CheckStats(s *DeviceStats) string {
+	if s != nil && !sysstat.ValidateHardware(s.Hardware) {
+		return "hardware 不正確"
+	}
 	if s == nil {
 		return "沒有內容"
 	}
@@ -303,6 +308,9 @@ func CheckStatsUpdate(u *StatsUpdate) string {
 func FromSysstat(st sysstat.Stats) DeviceStats {
 	out := DeviceStats{CPU: math.Max(0, math.Min(100, st.CPU)), MemUsed: st.MemUsed, MemTotal: st.MemTotal,
 		Disks: []DiskStats{}, NetRx: max(0, min(st.NetRx, StatsMaxRate)), NetTx: max(0, min(st.NetTx, StatsMaxRate))}
+	if sysstat.ValidateHardware(st.Hardware) {
+		out.Hardware = st.Hardware
+	}
 	if !finite(st.CPU) {
 		out.CPU = 0
 	}
@@ -366,7 +374,7 @@ func WebView(id *string, self bool, name *string, seq, ageMs int64, s DeviceStat
 		"id": id, "self": self, "name": name, "seq": seq, "ageMs": max(0, ageMs),
 		"cpu": s.CPU, "cores": s.Cores, "cpuName": s.CPUName, "memUsed": s.MemUsed, "memTotal": s.MemTotal,
 		"disks": disks, "netRx": s.NetRx, "netTx": s.NetTx, "rttMs": s.RttMs, "uptimeSec": s.UptimeSec,
-		"gpus": gpus, "cpuTemp": s.CPUTemp, "cpuTempSource": s.CPUTempSource,
+		"hardware": s.Hardware, "gpus": gpus, "cpuTemp": s.CPUTemp, "cpuTempSource": s.CPUTempSource,
 	}
 	if len(s.Xfers) > 0 {
 		xs := make([]map[string]any, 0, len(s.Xfers))

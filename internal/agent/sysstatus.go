@@ -134,6 +134,7 @@ func (h *Hub) deviceStatsMsg(s *deviceSample) map[string]any {
 	selfID, rtt, remote, hub, at := st.selfID, st.rtt, st.remote, st.hub, st.at
 	st.mu.Unlock()
 	ds := syncproto.FromSysstat(s.stats)
+	ds.Hardware = h.hardwareWorkLocked(ds.Hardware)
 	ds.RttMs = rtt
 	var id *string
 	if selfID != "" {

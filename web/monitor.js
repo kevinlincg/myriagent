@@ -213,8 +213,21 @@ function createCard(hubCard) {
   c.diskRows = new Map();
   c.hw = h('div', { class: 'mon-hw' });
   c.hwRows = new Map();
+  c.hwSummary = h('div', { class: 'mon-hw-summary' });
+  c.hwWarning = h('div', { class: 'mon-hw-warning', role: 'status' });
+  c.hwDetails = h('div', { class: 'mon-hw-details' });
+  c.hwDetailRows = new Map();
+  c.more = h('details', { class: 'mon-more' }, h('summary', { text: '更多電腦資訊' }), c.hwDetails);
+  c.loadCharts = [];
+  c.loadPlots = h('div', { class: 'mon-load-plots', 'aria-label': '最近一分鐘走勢' });
+  for (const [key, label, max] of [['cpu', 'CPU', 100], ['mem', '記憶體', 100], ['gpu', 'GPU', 100], ['temp', 'CPU 溫度', 150]]) {
+    const line = svgEl('path', { fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' });
+    const value = h('span');
+    const el = h('div', { class: 'mon-load-plot' }, h('div', {}, h('span', { text: label }), value), svgEl('svg', { viewBox: '0 0 120 24', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, line));
+    c.loadPlots.append(el); c.loadCharts.push({ key, label, max, line, value, el });
+  }
   c.gauges = h('div', { class: 'mon-gauges' }, c.cpu.el, c.mem.el, (c.lat || c.conn).el);
-  c.body = h('div', { class: 'mon-body' }, c.gauges, c.hw, c.net.el, c.rtt && c.rtt.el, c.disks);
+  c.body = h('div', { class: 'mon-body' }, c.gauges, c.hw, c.hwSummary, c.hwWarning, c.loadPlots, c.net.el, c.rtt && c.rtt.el, c.disks, c.more);
   c.el = h('section', { class: 'mon-dev', role: 'listitem', dataset: { kind: hubCard ? 'hub' : 'device' } },
     h('div', { class: 'mon-dev-head' }, c.led, hubCard ? icon('server', 'mon-kind') : null, c.name, c.badge, c.meta), c.sub, c.msg, c.body);
   // 電腦狀態面板的檔案傳輸（devicefiles.js）：其他電腦的卡片按右鍵（觸控長按）開「瀏覽與下載檔案」「上傳檔案到這台」
@@ -237,7 +250,7 @@ function updateCard(c, row, now, redrawCharts) {
   setText(c.name, row.name);
   c.name.title = row.hub && row.machine ? row.name + ' · ' + row.machine : row.name;
   setHidden(c.badge, !row.self);
-  const s = row.stats;
+  const s = R.expireHardware(row.stats, Math.max(0, now - row.sampleAt));
   const hasBody = !!s && (row.state === 'live' || row.state === 'stale');
   setHidden(c.body, !hasBody);
 
@@ -286,6 +299,26 @@ function updateCard(c, row, now, redrawCharts) {
 
   // CPU 溫度、顯示卡、磁碟
   updateHardware(c, s);
+  setText(c.hwSummary, R.hardwareSummary(s) + ' · ' + R.fmtAgo(Math.max(0, now - row.sampleAt)) + '更新');
+  const warnings = R.hardwareWarnings(s);
+  setText(c.hwWarning, warnings.join(' · ')); setHidden(c.hwWarning, !warnings.length || row.state !== 'live');
+  const details = R.hardwareDetails(s);
+  const detailKeys = new Set();
+  for (const [label, value] of details) {
+    detailKeys.add(label);
+    let r = c.hwDetailRows.get(label);
+    if (!r) { const val = h('span'); r = { val, el: h('div', { class: 'mon-hw-detail' }, h('span', { text: label }), val) }; c.hwDetailRows.set(label, r); c.hwDetails.append(r.el); }
+    setText(r.val, value);
+  }
+  for (const [key, r] of c.hwDetailRows) if (!detailKeys.has(key)) { r.el.remove(); c.hwDetailRows.delete(key); }
+  if (redrawCharts || c.charted !== true) for (const ch of c.loadCharts) {
+    const recent = points.filter((p) => p.t >= (points.at(-1)?.t ?? now) - 60000);
+    const path = R.sparkPaths(recent, ch.key, 120, 24, ch.max);
+    setAttr(ch.line, 'd', path.line);
+    const v = ch.key === 'gpu' ? s.gpus[0]?.util ?? null : ch.key === 'temp' ? s.cpuTemp : recent.at(-1)?.[ch.key] ?? null;
+    setText(ch.value, v === null ? '未提供' : ch.key === 'temp' ? R.fmtTemp(v) : R.fmtPct(v) + '%');
+    ch.el.title = ch.label + ' · 最近一分鐘';
+  }
   updateDisks(c, s.disks);
 
   // 從來沒有延遲（未配對的這台、一直沒連上）：不畫空的延遲走勢；單機版一律不畫。要在重畫之前決定：藏起來的圖不補間（drawChart）

@@ -51,7 +51,7 @@ function sample(k, o) {
       netRx: Math.round(w(40_000, 2_600_000, 2.3)), netTx: Math.round(w(9_000, 420_000, 4.1)), rttMs: o.paired ? Math.round(w(18, 44, 2.7)) : null, uptimeSec: 3 * 86400 + 4 * 3600 + k,
       gpus: [{ name: 'NVIDIA GeForce RTX 4090', util: Math.round(w(5, 62, 2.5) * 10) / 10, memUsed: Math.round(w(6, 14, 5) * GB), memTotal: 24 * GB },
         { name: 'AMD Radeon(TM) Graphics', util: Math.round(w(0, 3, 3) * 10) / 10, memUsed: Math.round(0.3 * GB), memTotal: 2 * GB }],
-      cpuTemp: Math.round(w(48, 71, 3.7) * 10) / 10, cpuTempSource: 'hwinfo' });
+      cpuTemp: Math.round(w(48, 71, 3.7) * 10) / 10, cpuTempSource: 'hwinfo', hardware: { ageMs: 100, fans: [{ name: '風扇 1', rpm: 2100 }, { name: '風扇 2', rpm: 2300 }], gpuTemp: 61, powerWatts: 47.5, swapUsed: GB, memoryPressure: 'normal', ac: true, batteryPct: 85, charging: true, diskRead: 3 * GB / 100, diskWrite: GB / 100, thermal: 'nominal', activeAgents: ['Codex · 2 個工作'], processes: [{ name: '<img src=x onerror=alert(1)>', cpu: 120, memBytes: GB }] } });
   }
   if (!o.paired) return self;
   return self.concat([
@@ -315,6 +315,16 @@ export async function runMonitor(ctx, vp) {
     && JSON.stringify(hw(lab)) === JSON.stringify(['temp:溫度', 'gpu:GPU']) && lab.hw[0].sev === 'warn' && /偏高/.test(lab.hw[0].label) && lab.hw[0].extra === 'LHM'
     && JSON.stringify(hw(render)) === JSON.stringify(['temp:溫度']) && render.hw[0].sev === 'max' && render.hw[0].val === '93°C' && /ACPI 熱區/.test(render.hw[0].label)
     && hw(hubCard).length === 0 && hw(nodata).length === 0, { mine: mine.hw, lab: lab.hw, render: render.hw, hub: hubCard.hw, nodata: nodata.hw });
+  const more = page.locator('#monitor .mon-dev[data-self="true"] .mon-more');
+  await more.locator('summary').click();
+  const moreText = await more.innerText();
+  check('monitorExtendedHardware', /風扇 1 2100 RPM/.test(moreText) && /47.5 W/.test(moreText) && /外接電源/.test(moreText) && /1 GB/.test(moreText) && /Codex/.test(moreText) && /<img src=x/.test(moreText) && await more.locator('img').count() === 0, moreText);
+  check('monitorExpandedNoOverflow', (await overflowOf(page)).length === 0, await overflowOf(page));
+  await page.locator('#monitor').screenshot({ path: ctx.outFile(`monitor-hardware-expanded-${vp.w}.png`) });
+  await sleep(1200);
+  check('monitorDetailsRemainOpen', await more.evaluate((el) => el.open));
+  await more.locator('summary').click();
+  check('monitorLoadCharts', await page.locator('#monitor .mon-dev[data-self="true"] .mon-load-plot').count() === 4);
   check('monitorNoOverflow', (await overflowOf(page)).length === 0, await overflowOf(page));
   // 每秒的更新只改內容、不重建節點（滑鼠停在走勢圖上的說明不閃）
   await page.evaluate(() => { window.__monRef = document.querySelector('#monitor .mon-dev[data-self="true"] .mon-g-arc'); window.__monNum = document.querySelector('#monitor .mon-dev[data-self="true"] .mon-g-num').textContent; });

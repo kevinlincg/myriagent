@@ -216,8 +216,15 @@ export function normalizeStats(v) {
     const mem = total !== null && total > 0 && used !== null;
     return { name: g.name, util: util === null ? null : Math.min(100, Math.max(0, util)), memUsed: mem ? Math.min(used, total) : null, memTotal: mem ? total : null };
   }) : [];
-  const temp = num(v.cpuTemp);
+  const hardware = normalizeHardware(isObj(v.hardware) ? { ...v.hardware, ageMs: (nonNeg(v.hardware.ageMs) ?? 3600000) + (nonNeg(v.ageMs) ?? 0) } : null);
+  const fresh = hardware && !hardware.stale ? hardware : null;
+  const gpusFromHardware = !gpus.length && !!fresh && fresh.gpuUtil !== null;
+  if (gpusFromHardware) gpus.push({ name: fresh.gpuName || 'GPU', util: fresh.gpuUtil, memUsed: fresh.gpuMemTotal > 0 && fresh.gpuMemUsed <= fresh.gpuMemTotal ? fresh.gpuMemUsed : null, memTotal: fresh.gpuMemTotal > 0 && fresh.gpuMemUsed !== null && fresh.gpuMemUsed <= fresh.gpuMemTotal ? fresh.gpuMemTotal : null });
+  const temp = num(v.cpuTemp) ?? (fresh && fresh.cpuTemp);
   return {
+    cpuTempFromHardware: num(v.cpuTemp) === null && !!fresh && fresh.cpuTemp !== null,
+    gpusFromHardware,
+    hardwareBaseAgeMs: nonNeg(v.hardware?.ageMs),
     id,
     self,
     name: str(v.name),
@@ -234,6 +241,7 @@ export function normalizeStats(v) {
     rttMs: nonNeg(v.rttMs),
     uptimeSec: nonNeg(v.uptimeSec),
     gpus,
+    hardware,
     cpuTemp: temp !== null && temp > -100 && temp < 200 ? temp : null,
     cpuTempSource: temp !== null ? str(v.cpuTempSource) : null,
   };
@@ -291,7 +299,7 @@ export function mergeHistory(history, entries, receivedAt) {
     const t = sampleAt(s, receivedAt);
     // 時間往回走（宿主換了一次啟動、時鐘調整）：舊的點不再接得上，從頭畫
     if (rec.points.length && t < rec.points[rec.points.length - 1].t) rec.points = [];
-    rec.points.push({ t, cpu: s.cpu, mem: pct(s.memUsed, s.memTotal), rx: s.netRx, tx: s.netTx, rtt: s.rttMs });
+    rec.points.push({ t, cpu: s.cpu, mem: pct(s.memUsed, s.memTotal), rx: s.netRx, tx: s.netTx, rtt: s.rttMs, gpu: s.gpus.length ? s.gpus[0].util : null, temp: s.cpuTemp });
     if (rec.points.length > HISTORY_MAX) rec.points.splice(0, rec.points.length - HISTORY_MAX);
     changed.push(key);
   }
@@ -839,4 +847,75 @@ export function flowSegmentSeen(seen, i, j) {
   if (!(lo >= 0) || hi >= seen.length) return false;
   for (let k = lo; k <= hi; k++) if (seen[k] !== false) return true;
   return false;
+}
+
+// 額外硬體資料：舊版不帶 hardware 仍可顯示；未知值不當成零。
+export function normalizeHardware(v) {
+  if (!isObj(v)) return null;
+  const bounded = (v, lo, hi) => { const x = num(v); return x !== null && x >= lo && x <= hi ? x : null; };
+  const bool = (v) => typeof v === 'boolean' ? v : null;
+  const text = (v, n) => typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f]/g, '').slice(0, n) : '';
+  const age = nonNeg(v.ageMs);
+  if (age === null || age > 15000) return { stale: true, fans: [], processes: [] };
+  return {
+    stale: false, ageMs: age,
+    activeAgents: Array.isArray(v.activeAgents) ? v.activeAgents.filter((v) => typeof v === "string").slice(0, 5).map((v) => text(v, 80)) : null,
+    memoryStall: bounded(v.memoryStall, 0, 100),
+    cpuTemp: bounded(v.cpuTemp, -50, 150), gpuTemp: bounded(v.gpuTemp, -50, 150), gpuUtil: bounded(v.gpuUtil, 0, 100),
+    gpuName: text(v.gpuName, 80), gpuMemUsed: bounded(v.gpuMemUsed, 0, 2 ** 60), gpuMemTotal: bounded(v.gpuMemTotal, 1, 2 ** 60),
+    fans: (Array.isArray(v.fans) ? v.fans : []).filter((f) => isObj(f) && str(f.name) && bounded(f.rpm, 0, 50000) !== null).slice(0, 8).map((f) => ({ name: text(f.name, 40), rpm: f.rpm })),
+    processes: (Array.isArray(v.processes) ? v.processes : []).filter((p) => isObj(p) && str(p.name) && bounded(p.cpu, 0, 409600) !== null && bounded(p.memBytes, 0, 2 ** 60) !== null).slice(0, 5).map((p) => ({ name: text(p.name, 80), cpu: p.cpu, memBytes: p.memBytes })),
+    fanless: bool(v.fanless), swapUsed: bounded(v.swapUsed, 0, 2 ** 60), batteryPct: bounded(v.batteryPct, 0, 100), ac: bool(v.ac), charging: bool(v.charging),
+    powerWatts: bounded(v.powerWatts, 0, 10000), diskRead: bounded(v.diskRead, 0, 2 ** 50), diskWrite: bounded(v.diskWrite, 0, 2 ** 50),
+    memoryPressure: ['normal', 'warning', 'critical'].includes(v.memoryPressure) ? v.memoryPressure : '',
+    thermal: ['nominal', 'fair', 'serious', 'critical'].includes(v.thermal) ? v.thermal : '', sensorNote: text(v.sensorNote, 120),
+  };
+}
+const missingHardware = '系統未提供';
+export function hardwareSummary(s) {
+  const h = s && s.hardware;
+  if (h && h.stale) return '感測資料過時';
+  const fan = h && h.fanless === true ? '無風扇' : h && h.fans.length ? h.fans.map((f) => Math.round(f.rpm).toLocaleString('en-US') + ' RPM').join(' / ') : '風扇：' + missingHardware;
+  return (h?.activeAgents?.length ? h.activeAgents.join('、') + ' · ' : '') + fan + (h && h.powerWatts !== null ? ' · ' + h.powerWatts.toFixed(1) + ' W' : '');
+}
+export function hardwareDetails(s) {
+  const h = s.hardware && !s.hardware.stale ? s.hardware : {};
+  const val = (v, format) => v === null || v === undefined ? missingHardware : format(v);
+  const pressure = { normal: '正常', warning: '偏高', critical: '吃緊' };
+  const thermal = { nominal: '正常', fair: '溫熱', serious: '系統散熱壓力高', critical: '系統散熱壓力嚴重' };
+  const gpu = s.gpus && s.gpus[0];
+  const rows = [
+    ['目前工作', h.activeAgents?.length ? h.activeAgents.join('、') : Array.isArray(h.activeAgents) ? '沒有執行中的 Myriagent 工作' : missingHardware],
+    ['CPU 溫度', val(s.cpuTemp, fmtTemp)],
+    ['GPU 使用率', gpu ? val(gpu.util, (v) => fmtPct(v) + '%') : missingHardware],
+    ['GPU 溫度', val(h.gpuTemp, fmtTemp)],
+    ['GPU 記憶體', gpu && gpu.memTotal !== null ? fmtPair(gpu.memUsed, gpu.memTotal) : missingHardware + '（統一記憶體不另計 VRAM）'],
+    ['風扇', h.fanless === true ? '無風扇' : h.fans && h.fans.length ? h.fans.map((f) => f.name + ' ' + Math.round(f.rpm) + ' RPM').join('、') : missingHardware],
+    ['記憶體壓力', pressure[h.memoryPressure] || (h.memoryStall !== undefined && h.memoryStall !== null ? '近 10 秒等待 ' + h.memoryStall.toFixed(2) + '%' : missingHardware)],
+    ['Swap 已用', val(h.swapUsed, fmtBytes)],
+    ['電池', val(h.batteryPct, (v) => fmtPct(v) + '%' + (h.charging === true ? ' · 充電中' : ''))],
+    ['電源', h.ac === true ? '外接電源' : h.ac === false ? '電池供電' : missingHardware],
+    ['整機功耗', val(h.powerWatts, (v) => v.toFixed(1) + ' W')],
+    ['散熱狀態', thermal[h.thermal] || missingHardware],
+    ['磁碟讀取', val(h.diskRead, fmtRate)], ['磁碟寫入', val(h.diskWrite, fmtRate)],
+  ];
+  if (h.processes && h.processes.length) for (const [i, p] of h.processes.entries()) rows.push(['程序 ' + (i + 1), p.name + ' · CPU 平均 ' + p.cpu.toFixed(1) + '% · ' + fmtBytes(p.memBytes)]);
+  else rows.push(['程序', missingHardware]);
+  if (h.sensorNote) rows.push(['感測器', h.sensorNote]);
+  if (s.hardware && s.hardware.stale) rows.push(['感測器', '資料過時，等待新樣本']);
+  return rows;
+}
+export function hardwareWarnings(s) {
+  const h = s.hardware && !s.hardware.stale ? s.hardware : {};
+  const out = [];
+  if (h.memoryPressure === 'warning' || h.memoryPressure === 'critical') out.push('系統記憶體壓力' + (h.memoryPressure === 'critical' ? '吃緊' : '偏高'));
+  if (h.thermal === 'serious' || h.thermal === 'critical') out.push('系統散熱壓力高，可能限制效能');
+  for (const d of s.disks || []) if (d.total > 0 && (d.total - d.used) / d.total < 0.1) out.push(d.name + ' 剩餘空間不到 10%');
+  return out;
+}
+
+/** 收件後繼續計算感測值的新鮮度；舊協定獨立送來的 CPU/GPU 值不受硬體快取過期影響。 */
+export function expireHardware(s, sampleAgeMs) {
+  if (!s?.hardware || s.hardware.stale || (s.hardwareBaseAgeMs ?? 0) + Math.max(0, sampleAgeMs) <= 15000) return s;
+  return { ...s, hardware: { stale: true, fans: [], processes: [] }, cpuTemp: s.cpuTempFromHardware ? null : s.cpuTemp, gpus: s.gpusFromHardware ? [] : s.gpus };
 }

@@ -93,3 +93,7 @@ Go 的 `init.layoutSyncRequest` 是這次重建的識別，網頁在套用 `init
 - 完整 `go test -race -count=1 -timeout 20m -p 2 ./...` 執行完畢，只有 `TestMediaCredentialScan` 使用過期的硬編碼檔案大小而失敗：19 位元組文字誤報為 22，新增的截短檔案檢查因此正確拒絕。其餘案例及所有其他套件通過。
 - 改用測試內容的實際大小、補上截短必須拒絕的斷言後，`go test -race -count=1 ./internal/agent -run TestMedia` 全數通過（68 秒）。這次重測前後沒有修改產品程式；沒有再重跑整個完整命令。
 - 各包另有功能邊界與變異測試，並以暫存目錄、假 CLI 與本機 hub 驗證；尚未推送、部署或更新正在使用的 app。
+
+## 電腦狀態：硬體詳細資訊
+
+已實作獨立的背景硬體採集、`DeviceStats.hardware` 驗證與轉送、卡片概要/展開明細、CPU/記憶體/GPU/溫度走勢及有原因的警示。來源、各平台限制、測試及打包方式見 [hardware-monitor.md](hardware-monitor.md)。Windows 舊採集器仍沿用既有 GPU/溫度欄位；新欄位需各台 agent 及 hub 更新才會出現。
