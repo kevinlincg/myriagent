@@ -14,13 +14,14 @@ internal static class NativeStats
 {
     /// <summary>
     /// 這台的取樣器（建構時讀一次累計值，第一次取樣是建構到那時的平均）。顯示卡與溫度的讀取器第一次取樣才開始讀（app 啟動時不多做事），
-    /// 跟著 app 的生命週期，不另外釋放
+    /// 由 SystemMonitor 結束時一併釋放
     /// </summary>
     public static DeviceStatsSampler CreateSampler()
     {
         var gpus = new GpuReader();
         var temperature = new CpuTemperatureReader();
-        return new(ReadCpuTimes, ReadMemory, ReadCpuName(), Log.Warn, gpus.Read, temperature.Read, ReadNetwork);
+        var hardware = new HardwareReader();
+        return new(ReadCpuTimes, ReadMemory, ReadCpuName(), Log.Warn, gpus.Read, temperature.Read, ReadNetwork, hardware.Read, () => { gpus.Dispose(); temperature.Dispose(); hardware.Dispose(); });
     }
 
     /// <summary>

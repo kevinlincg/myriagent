@@ -80,7 +80,7 @@
 
   <ItemGroup>
     <!-- 介面網頁（WebView2 經 https://myriagent.local/ 載入，見 UI/WebAssets.cs）；資料夾內所有檔案都嵌入 -->
-    <EmbeddedResource Include="Web\**\*">
+    <EmbeddedResource Include="..\..\web\**\*">
       <LogicalName>Web/%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
     <EmbeddedResource Include="app.ico">

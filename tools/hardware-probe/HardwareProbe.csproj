@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><AssemblyName>Myriagent.Tests</AssemblyName></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Myriagent.Protocol/Myriagent.Protocol.csproj" />
+    <PackageReference Include="System.Management" Version="10.0.13" />
+    <Compile Include="../../src/Myriagent/SystemStatus/HardwareReader.cs" Link="HardwareReader.cs" />
+    <Compile Include="../../src/Myriagent/SystemStatus/PdhQuery.cs" Link="PdhQuery.cs" />
+  </ItemGroup>
+</Project>

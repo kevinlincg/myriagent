@@ -57,7 +57,7 @@
   <ItemGroup>
     <!-- 瀏覽器閘道（WP3.6）：與桌面同一份網頁（不複製），以 app/檔名 嵌入、在 /app/ 供應（Web/AssetServer.cs）。
          名稱是平的（同桌面 Myriagent.csproj 的 Web/%(Filename)%(Extension)）：Web 資料夾不得有子資料夾。這不是組件參考 -->
-    <EmbeddedResource Include="..\Myriagent\Web\**\*" LogicalName="app/%(Filename)%(Extension)" WithCulture="false" Visible="false" />
+    <EmbeddedResource Include="..\..\web\**\*" LogicalName="app/%(Filename)%(Extension)" WithCulture="false" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

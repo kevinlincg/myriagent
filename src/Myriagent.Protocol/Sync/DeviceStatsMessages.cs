@@ -24,7 +24,8 @@ internal sealed record DeviceStats(
     IReadOnlyList<GpuStats>? Gpus = null,
     double? CpuTemp = null,
     string? CpuTempSource = null,
-    IReadOnlyList<XferStats>? Xfers = null);
+    IReadOnlyList<XferStats>? Xfers = null,
+    HardwareStats? Hardware = null);
 
 /// <summary>
 /// 這台正在接收或剛收完的檔（電腦狀態面板的檔案傳輸 devicePut，2026-11-09）：<c>id</c> 是 uploadId、<c>size</c> 是總大小、<c>done</c> 是已收到的位元組，

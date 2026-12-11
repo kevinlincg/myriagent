@@ -94,6 +94,7 @@ internal sealed class SystemMonitor : ISystemMonitor, IDisposable
             active = false;
         }
         timer.Dispose();
+        lock (sampling) { if (sample.Target is IDisposable resource) resource.Dispose(); }
     }
 
     private void Tick()

@@ -125,7 +125,7 @@ internal sealed partial class AgentHub
         if (systemMonitor?.Latest is { } sample)
         {
             var ageMs = (long)Stopwatch.GetElapsedTime(sample.TakenAt).TotalMilliseconds;
-            devices.Add(DeviceStatsRules.WebView(selfId, self: true, Environment.MachineName, sample.Seq, ageMs, sample.Stats with { RttMs = statsRtt }));
+            devices.Add(DeviceStatsRules.WebView(selfId, self: true, Environment.MachineName, sample.Seq, ageMs, WithHardwareWork(sample.Stats with { RttMs = statsRtt })));
         }
         var elapsed = remoteStats.Count == 0 && remoteHub is null ? 0 : (long)Stopwatch.GetElapsedTime(remoteStatsAt).TotalMilliseconds;
         foreach (var entry in remoteStats)
