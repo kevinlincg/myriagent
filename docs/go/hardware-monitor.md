@@ -25,7 +25,17 @@
 
 硬體採集在背景最多每五秒一次，全機共用快取，外部工具逐一最多 2.5 秒、輸出最多 512 KiB；不阻塞原本每秒的 CPU/網路取樣。硬體快取加上傳輸/伺服器留存時間超過 15 秒後顯示過時，保留獨立頂層舊協定的 GPU/溫度資料。
 
-同步 `DeviceStats.hardware` 是可選欄位，Go hub 驗證範圍/清單長度後轉送；舊資料仍可顯示。要看到其他電腦的新值，需要該台 agent 與轉送的 hub 都更新。Windows C# 採集器未在此次 Go 主線工作中擴充，原有 GPU/CPU 溫度仍顯示，新增感測值顯示未提供。
+同步 `DeviceStats.hardware` 是可選欄位，Go hub 驗證範圍/清單長度後轉送；舊資料仍可顯示。要看到其他電腦的新值，需要該台 agent 與轉送的 hub 都更新。Windows C# 採集器與 C# hub 亦已擴充 hardware；原有 GPU/CPU 溫度來源繼續保留。Desktop/Hub 的嵌入網頁來源已對齊根目錄 web/，避免 Go fork 搬移網頁後 Windows 包缺介面。
+
+## Windows
+
+`HardwareReader` 在背景最多每五秒採集一次，不安裝 SDK／驅動／服務、不要求提權：
+
+- 電源／電池：GetSystemPowerStatus；記憶體壓力：Windows 原生低／高記憶體通知（中間狀態不臆測分級）。
+- 分頁檔用量：Win32_PageFileUsage；磁碟速率：PhysicalDisk(*) 的 PDH 計數器，只取 _Total，第一輪只收基準。
+- 風扇／GPU 溫度／整機功耗：只讀現有 LibreHardwareMonitor／OpenHardwareMonitor 的 WMI。沒有來源時回 null，提示需要監控工具；不拿 CPU/GPU 封裝功耗冒充整機。
+- 程序：平均 CPU 最高五名，排除 PID 0 的 Idle；工作摘要：UI 執行緒建立不可變 provider 計數快照。
+- 查詢、程序、通知 handle 與 PDH 有釋放路徑；WMI 不在 UI 採集。原生散熱狀態沒有可靠整機 API 時仍回 null。
 
 ## 驗證
 
@@ -37,3 +47,14 @@
 - macOS universal app 建置（含 helper、臨時簽章驗證）與 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/myriagent`。
 
 不自動停止其他程式，不自動安裝可選工具；新版 app 取代正在執行的版本前需安排重啟。
+
+## 本次完整驗證結果
+
+- `go vet ./...`、Linux amd64 無 cgo 建置、Mac universal 打包/簽章驗證通過。
+- 完整 `go test -race -count=1 -timeout 15m -p 2 ./...` 完成；除 `TestSyncPolicyEndToEnd`（full 對話第一次開啟時尚未收到項目）外全部通過。該測試在本分支與 c4ea4f1 基準單獨重跑均通過；沒有把這次整批測試宣稱為全綠，也未修改該測試掩蓋問題。
+- 相關 Go 採集／協定／跨機同步／工作摘要 race 測試通過；855 個網頁規則通過。
+- 最後 monitor 瀏覽器探針的名稱完整、詳細資訊展開/保留、四張小圖、XSS 與溢位檢查均通過；原有 devfilesFolderSelect 在基準與本分支同樣失敗。
+- Mac 隔離真實 agent→WebSocket 探針通過，不開正式帳戶/資料或安裝服務；M5 感測器數值在原生與臨時簽章版本一致。
+- iMac 既有 .NET 10 SDK 編譯 Windows 完整主程式成功（四個原有未修改檔案的 nullable 警告，零錯誤），發佈為自含式 win-x64。PEReader 確認新版網頁已嵌入。
+- 共用 C# 硬體協定與 Windows 採集器編譯探針通過（非法值、null/零、camelCase、資源釋放與 sampler 故障隔離）。Windows 真機的自含探針取得磁碟讀 524362 B/s／寫 4329179 B/s、分頁檔 232783872 B、記憶體正常、AC 電源與五個程序。該台無 LHM/OHM，風扇/GPU 溫度/功耗如實未提供。
+- 最終唯讀獨立程式審查通過。尚未更新或重啟任何正式 app/hub。

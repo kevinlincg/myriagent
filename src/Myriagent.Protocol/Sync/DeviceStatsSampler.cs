@@ -20,8 +20,12 @@ internal sealed class DeviceStatsSampler(
     Action<string>? warn = null,
     Func<IReadOnlyList<GpuStats>?>? readGpus = null,
     Func<(double Celsius, string Source)?>? readCpuTemp = null,
-    Func<(long Rx, long Tx)?>? readNetwork = null)
+    Func<(long Rx, long Tx)?>? readNetwork = null,
+    Func<HardwareStats?>? readHardware = null,
+    Action? release = null) : IDisposable
 {
+    private bool disposed;
+    public void Dispose() { if (disposed) return; disposed = true; release?.Invoke(); }
     private bool gpuFailed;
     private bool tempFailed;
     private bool netFailed;
@@ -69,6 +73,7 @@ internal sealed class DeviceStatsSampler(
     /// <summary>取一次樣（<c>rttMs</c> 是 null：延遲由同步引擎量）</summary>
     public DeviceStats Sample()
     {
+        ObjectDisposedException.ThrowIf(disposed, this);
         var now = Stopwatch.GetTimestamp();
         var elapsedMs = Stopwatch.GetElapsedTime(previousAt, now).TotalMilliseconds;
         previousAt = now;
@@ -96,7 +101,14 @@ internal sealed class DeviceStatsSampler(
             UptimeSec: Math.Min(DeviceStatsRules.MaxUptimeSec, Environment.TickCount64 / 1000),
             Gpus: Gpus(),
             CpuTemp: temp?.Celsius,
-            CpuTempSource: temp?.Source);
+            CpuTempSource: temp?.Source,
+            Hardware: Hardware());
+    }
+
+    private HardwareStats? Hardware()
+    {
+        try { var h = readHardware?.Invoke(); return HardwareStatsRules.Check(h) ? h : null; }
+        catch { return null; }
     }
 
     /// <summary>

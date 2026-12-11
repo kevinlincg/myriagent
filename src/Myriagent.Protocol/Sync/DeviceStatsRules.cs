@@ -82,6 +82,8 @@ internal static class DeviceStatsRules
     /// <summary>格式與範圍；null＝合格，否則是說明（伺服器回 <c>invalid</c>、裝置略過整則）</summary>
     public static string? Check(DeviceStats? stats)
     {
+        if (!HardwareStatsRules.Check(stats?.Hardware))
+            return "hardware 不正確";
         if (stats is null)
             return "沒有內容";
         if (!double.IsFinite(stats.Cpu) || stats.Cpu < 0 || stats.Cpu > 100)
@@ -252,6 +254,7 @@ internal static class DeviceStatsRules
             })),
             ["cpuTemp"] = stats.CpuTemp,
             ["cpuTempSource"] = Text(stats.CpuTempSource),
+            ["hardware"] = HardwareStatsRules.Web(stats.Hardware),
         };
         // 電腦狀態面板的檔案傳輸：這台正在接收與剛收完的檔（有才帶）
         if (stats.Xfers is { Count: > 0 } xfers)

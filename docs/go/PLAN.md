@@ -96,4 +96,4 @@ Go 的 `init.layoutSyncRequest` 是這次重建的識別，網頁在套用 `init
 
 ## 電腦狀態：硬體詳細資訊
 
-已實作獨立的背景硬體採集、`DeviceStats.hardware` 驗證與轉送、卡片概要/展開明細、CPU/記憶體/GPU/溫度走勢及有原因的警示。來源、各平台限制、測試及打包方式見 [hardware-monitor.md](hardware-monitor.md)。Windows 舊採集器仍沿用既有 GPU/溫度欄位；新欄位需各台 agent 及 hub 更新才會出現。
+已實作獨立的背景硬體採集、`DeviceStats.hardware` 驗證與轉送、卡片概要/展開明細、CPU/記憶體/GPU/溫度走勢及有原因的警示。來源、各平台限制、測試及打包方式見 [hardware-monitor.md](hardware-monitor.md)。Windows C# 採集器與轉送亦已擴充並完成真機探針。新欄位需各台 agent 及 hub 更新才會出現；沒有硬體來源的數值明示未提供。
