@@ -52,6 +52,13 @@ Mac 另有一層很薄的視窗程式（WKWebView 開 agent 的網址）；Linux
 
 ### 2026-12-11 Hub 指令全部顯示過期
 
+全裝置套用結果（使用者授權「全部套用」「每一台都要套用」）：
+- M5MacBook 與 iMac：執行中版本 `eba1b85`，同步 `online`。
+- G8KEVIN：執行中版本 `1a028dc-win`，同步 `online`。以 `eba1b85` 加入原有 Windows 平台支援提交 `b5b6039`；未修改別人的 `win-agent` worktree。
+- Windows 已核對傳輸 SHA-256，原生 `TestServerClockBounds` 通過；整合後的同步／時鐘 race 與 vet 在 Mac 通過。agent 的原生 Windows 測試編譯仍受既有 Unix 專用測試限制，未宣稱整套 Windows 測試通過。
+- iMac 舊 app／資料備份在 `~/Library/Application Support/Myriagent/updates/update-eba1b85`；Windows 在 `C:\Users\kevin\remote\updates\clock-1a028dc-final`，沿用 `\RemoteSvc\myriagent` 工作重新啟動。
+- 三台皆由本機 WebSocket 讀取實際版本及同步狀態，Hub 名冊也確認全部在線。核對收據在 M5 `dist/update-eba1b85/fleet-status.json`；Hub 本身不需改版。
+
 - 正式 Mac 的 `sync/remote-audit.log` 確認指令因「伺服器時間推算不可用」被拒：Hello 時間校準十二小時到期，但同步連線未重新交握。帳戶與 session 本身沒有失效。
 - 透過本機 `syncPause {paused:false}` 只重建同步連線，背景代理沒有重啟；使用者確認 Hub 恢復，稽核紀錄也確認後續 `send` 成功。
 - 同步發布現在以 Hello 收到時間加十一小時為期限，到期取消發布（含等待中的網路呼叫），交回既有重連流程。維持原本十二小時校準上限與信封驗證，不停止對話程序。
