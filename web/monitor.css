@@ -491,15 +491,18 @@
 }
 
 /* 更多硬體資訊：卡片概要常駐，詳細資訊由使用者展開；不以額外動畫增加負載。 */
-.mon-hw-summary { margin: 6px 0; color: var(--muted, #9ba4b5); font-size: 11px; overflow-wrap: anywhere; }
-.mon-hw-warning { padding: 7px 9px; margin: 6px 0; border-left: 2px solid #e5ae57; background: #e5ae5712; color: #d89f47; font-size: 11px; }
+.mon-hw-summary { margin: 6px 0; color: var(--text-2); font-size: 11px; overflow-wrap: anywhere; }
+.mon-hw-warning { padding: 7px 9px; margin: 6px 0; border-left: 2px solid var(--amber); background: #e5ae5712; color: var(--amber); font-size: 11px; }
 .mon-more { border-top: 1px solid #8883; margin-top: 8px; font-size: 11px; }
-.mon-more > summary { cursor: pointer; padding: 9px 0; color: var(--muted, #9ba4b5); }
+.mon-more > summary { cursor: pointer; padding: 9px 0; color: var(--text-2); }
 .mon-more > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .mon-hw-detail { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; padding: 5px 0; border-top: 1px solid #8881; }
-.mon-hw-detail > :first-child { opacity: .65; }
+.mon-hw-detail > :first-child { color: var(--text-2); }
 .mon-hw-detail > :last-child { text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .mon-load-plots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 9px 0; }
-.mon-load-plot { min-width: 0; color: #65b7bc; }
+.mon-load-plot { min-width: 0; color: var(--mon-rx); }
 .mon-load-plot > div { display: flex; justify-content: space-between; gap: 4px; font-size: 10px; }
 .mon-load-plot svg { width: 100%; height: 24px; display: block; margin-top: 4px; background: #8881; border-radius: 3px; }
+
+.mon-load-plot > div { color: var(--text-2); }
+.mon-load-plot > div > :last-child { color: var(--text-hi); }
