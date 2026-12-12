@@ -305,6 +305,10 @@ func (h *Hub) sendWithMode(v *View, c *Conv, text, mode string) {
 		} else if strings.TrimSpace(text) != "" || c.hasAttachmentsFor(v) {
 			c.queue = append(c.queue, QueuedMessage{ID: newID("q"), Text: text, atts: c.takeAttachmentsFor(v)})
 			c.dirtyComp = true
+		} else if contextSwitchWaiting(c) {
+			h.toastLevel(v, "正在等待背景工作結束後換帳戶；可在帳戶選單取消換帳戶，繼續使用目前帳戶", "info")
+		} else {
+			h.toastLevel(v, "正在交接完整上下文，完成後會接續佇列", "info")
 		}
 		return
 	}

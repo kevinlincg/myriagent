@@ -350,4 +350,27 @@ export async function runSending(ctx, vp) {
   } finally {
     await closeApp(touch);
   }
+  // 背景程序使換帳戶等待時，不能再錯誤提示空送可恢復；解除按鈕只取消待換帳戶，不停止程序。
+  const waiting = await openApp('queue-account-wait', { vp, layout: LAYOUT, hostSetup: (host) => { host.ignore.add('send'); host.ignore.add('setAccount'); } });
+  try {
+    await waitConv(waiting.page, 'c2');
+    const c = waiting.host.conv('c2'), sel = ctx.convSel('c2');
+    c.header.running = false;
+    c.header.pendingAccount = { accountId: 'waiting-target', label: 'Sandra', when: 'turnEnd', background: true };
+    c.composer.queue = [{ id: 'wait-q1', text: '保留的排隊訊息' }];
+    waiting.host.pushHeader('c2'); waiting.host.pushComposer('c2');
+    await settle(waiting.page, 250);
+    const banner = waiting.page.locator(sel + ' .queue-wait');
+    const before = waiting.host.received.length;
+    check('queueWaitRealReason', await banner.isVisible() && /Sandra/.test(await banner.innerText()) && /背景/.test(await banner.innerText()) && await waiting.page.locator(sel + ' .cbtn.send').isDisabled());
+    await waiting.page.locator(sel).screenshot({ path: outFile('queue-account-wait.png') });
+    await banner.locator('button').click();
+    await settle(waiting.page, 150);
+    const sent = waiting.host.received.slice(before);
+    check('queueWaitCancelPreservesSession', sent.some((m) => m.cmd === 'setAccount' && m.accountId === c.header.accountId) && !sent.some((m) => m.cmd === 'stop' || m.cmd === 'cancelQueued') && (await waiting.page.locator(sel + ' .queue-row').count()) === 1, sent);
+    c.header.pendingAccount = null; waiting.host.pushHeader('c2');
+    await settle(waiting.page, 150);
+    check('queueWaitRestoresResume', await banner.isHidden() && await waiting.page.locator(sel + ' .cbtn.send').isEnabled());
+  } finally { await closeApp(waiting); }
+
 }
