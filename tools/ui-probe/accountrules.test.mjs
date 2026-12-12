@@ -823,3 +823,12 @@ test('側欄的用量圓環：Claude Code 另外在最後列每週・Fable，其
   A.sidebarWindows('Claude', input);
   assert.deepEqual(input, [fable, weekly], '不改傳入的陣列');
 });
+
+test('背景換帳戶等待不能當成空白送出可恢復的普通暫停', () => {
+  const header = { accountId: 'a', running: false, pendingAccount: { accountId: 'b', label: 'Sandra', when: 'turnEnd', background: true } };
+  assert.equal(A.queueAccountWait(header).label, 'Sandra');
+  assert.match(A.queueAccountWait(header).hint, /背景工作/);
+  assert.equal(A.queueAccountWait({ ...header, running: true }), null);
+  assert.equal(A.queueAccountWait({ ...header, pendingAccount: null }), null);
+  assert.equal(A.queueAccountWait({ ...header, pendingAccount: { ...header.pendingAccount, accountId: 'a' } }), null);
+});

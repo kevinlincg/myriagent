@@ -679,3 +679,10 @@ export function sentText(cmd, deviceName, subject) {
 export function originLabel(pending) {
   return isObj(pending) && str(pending.deviceName) ? `在 ${pending.deviceName}` : null;
 }
+
+/** 閒置但正在等背景程序結束才換帳戶；此時空白送出不能恢復佇列。 */
+export function queueAccountWait(header) {
+  if (!isObj(header) || header.running === true) return null;
+  const p = pendingSwitchView(header);
+  return p && p.background ? p : null;
+}

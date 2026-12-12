@@ -4,6 +4,7 @@ import { h, iconButton, debounce, highlight, reconcile, extOf, fmtBytes, fmtRese
 import { icon, FILE_ICON } from './icons.js';
 import { post, postWithFiles, state, accountOf, EFFORT_LABEL, EFFORT_DESC, permissionTone, nextRequestId, isHub, isCollaborator, newId, peerId } from './store.js';
 import { modelText, modelButtonText, effortText } from './settingsrules.js';
+import { queueAccountWait } from './accountrules.js';
 import { openMenu, openDialog, confirmDialog, toast, spinner, hasLayer } from './ui.js';
 import { codexShown } from './codexrules.js';
 import { openCodexMenu, openCodexPanel, refreshCodexPanel } from './codexcontrols.js';
@@ -246,7 +247,14 @@ export class Composer {
     this.queueOpen = null; // null＝自動：窗格夠高或只有一則時展開
     // 〔遠端〕伺服器只帶佇列的前幾則（queueMore＝還有幾則沒帶到）：只顯示數量，沒有取消鈕
     this.queueMoreEl = h('div', { class: 'queue-more', hidden: true, dataset: { field: 'queueMore' } });
-    this.queueEl = h('div', { class: 'queue', hidden: true }, this.queueHead, this.queueList, this.queueMoreEl);
+    this.queueWaitText = h('span');
+    this.queueWaitCancel = h('button', { type: 'button', class: 'btn sm', text: '取消換帳戶並繼續', title: '保留目前帳戶、session 和背景程序，接續排隊訊息' });
+    this.queueWaitCancel.addEventListener('click', () => {
+      if (!queueAccountWait(this.header) || isCollaborator() || this.sendGate()) return;
+      this.conv.cancelPendingSwitch();
+    });
+    this.queueWait = h('div', { class: 'queue-wait', hidden: true }, this.queueWaitText, this.queueWaitCancel);
+    this.queueEl = h('div', { class: 'queue', hidden: true }, this.queueHead, this.queueWait, this.queueList, this.queueMoreEl);
     // 已插進這一輪的那則（composer.steered）：CLI 還沒讀走前可以取消
     this.steerText = h('span', { class: 'steer-sum' });
     this.steerCancelBtn = h('button', { type: 'button', class: 'btn sm steer-cancel', text: '取消插入', title: '代理還沒讀到這則時撤回，文字放回輸入框' });
@@ -728,13 +736,20 @@ export class Composer {
     this.queueEl.hidden = !q.length;
     if (!q.length) return;
     const open = this.queueIsOpen();
-    const paused = this.queuePaused();
+    const accountWait = queueAccountWait(this.header);
+    const paused = !accountWait && this.queuePaused();
+    this.queueWait.hidden = !accountWait;
+    this.queueEl.classList.toggle('waiting-account', !!accountWait);
+    if (accountWait) setText(this.queueWaitText, accountWait.hint + '。若有常駐服務，可能會持續等待；取消換帳戶可繼續使用目前帳戶。');
+    this.queueWaitCancel.hidden = isCollaborator();
+    this.queueWaitCancel.disabled = this.sendGate();
     const total = q.length + more;
     this.queueEl.classList.toggle('collapsed', !open);
     this.queueEl.classList.toggle('paused', paused);
     this.queueHead.setAttribute('aria-expanded', String(open));
     let sum;
-    if (paused) sum = open ? '佇列已暫停，按送出繼續' : '佇列已暫停，按送出繼續（' + total + ' 則）：' + (mentionPlain(q[0].text) || '（附件）');
+    if (accountWait) sum = '等待背景工作結束後換帳戶（' + total + ' 則排隊）';
+    else if (paused) sum = open ? '佇列已暫停，按送出繼續' : '佇列已暫停，按送出繼續（' + total + ' 則）：' + (mentionPlain(q[0].text) || '（附件）');
     else if (this.state.steering && q[0].id === this.state.steering) sum = open ? '正在插入這一輪…' : '正在插入這一輪：' + (mentionPlain(q[0].text) || '（附件）');
     else sum = open ? '排隊中，這一輪完成後依序送出' : '排隊中 ' + total + ' 則，這一輪完成後送出：' + (mentionPlain(q[0].text) || '（附件）');
     this.queueIc = syncIcon(this.queueIc, paused ? 'info' : 'clock');
@@ -1447,6 +1462,7 @@ export class Composer {
     let p;
     if (hd && hd.accountMissing && !this.isReplica()) p = '這個對話的帳戶已被移除，請先更換帳戶';
     else if (this.runningNow()) p = this.explicitSendModes() ? (hd?.parallelTasks === true ? '執行中，可選擇排隊、作為引導或交給新代理' : '執行中，送出時可選擇排隊或作為引導') : '執行中，可先輸入下一則訊息；目前連線由主機決定排隊或引導';
+    else if (queueAccountWait(hd)) p = '正在等背景工作結束後換帳戶；送出的新訊息會先排隊，可取消換帳戶後繼續';
     else if (this.queuePaused()) p = '佇列已暫停：按送出從第一則繼續，或輸入新的訊息';
     else p = enter ? '要代理做什麼？' : '要代理做什麼？（Ctrl+Enter 送出）';
     this.ta.placeholder = p;
@@ -1497,7 +1513,8 @@ export class Composer {
     if (this.draftSync) this.draftSync.changed(); // 字變了就排著同步（沒變什麼都不做）
     const running = this.runningNow();
     const has = this.ta.value.trim().length > 0 || this.state.attachments.length > 0 || this.attachedUploads().length > 0;
-    const resume = !has && this.queuePaused();
+    const waitingAccount = queueAccountWait(this.header);
+    const resume = !has && this.queuePaused() && !waitingAccount;
     const blocked = this.sendGate();
     this.updateAttach();
     this.stopBtn.hidden = !running;
@@ -1509,7 +1526,7 @@ export class Composer {
     if (armed && this.userTyping && !this.sendBtn.disabled && !this.sendBtn.hidden && !calmMotion()) replayClass(this.sendBtn, 'fx-armed', 620);
     const steer = running && this.steers();
     const sendTitle = enterSendTitle(currentEnterMode());
-    this.sendBtn.title = running ? (this.explicitSendModes() ? (this.header?.parallelTasks === true ? '選擇排隊、作為引導或交給新代理' : '選擇排隊或作為引導') : '送出（目前連線由主機決定排隊或引導）') : resume ? '從佇列第一則繼續送出' : sendTitle;
+    this.sendBtn.title = running ? (this.explicitSendModes() ? (this.header?.parallelTasks === true ? '選擇排隊、作為引導或交給新代理' : '選擇排隊或作為引導') : '送出（目前連線由主機決定排隊或引導）') : waitingAccount ? (has ? '加入等待換帳戶的佇列' : '等待背景工作結束後換帳戶；可取消換帳戶並繼續') : resume ? '從佇列第一則繼續送出' : sendTitle;
     this.sendBtn.classList.toggle('queueing', running); // 不叫 queue：會套到佇列面板 .queue 的 margin、padding、虛線框（chat.css）
     this.sendBtn.classList.toggle('resume', resume);
     const contTitle = continueTitle({ running, steers: steer, chooseMode: this.explicitSendModes(), text: this.continueText() });

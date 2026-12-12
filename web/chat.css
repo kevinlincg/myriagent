@@ -1227,3 +1227,10 @@
 .codex-thread-rows pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; }
 .turn-fold { align-self: flex-start; color: var(--text-2); background: transparent; border: 0; padding: 4px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 .turn-fold:hover, .turn-fold:focus-visible { color: var(--link); text-decoration: underline; }
+
+/* 等待換帳戶與一般佇列暫停不同；顯示真正原因與不會停止背景程序的出口。 */
+.queue.waiting-account { border-color: var(--amber); }
+.queue.waiting-account .queue-head { color: var(--amber); }
+.queue-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 4px 6px 0; color: var(--text-2); font-size: 11.5px; line-height: 1.6; }
+.queue-wait > span { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.queue-wait > button { flex: none; }
