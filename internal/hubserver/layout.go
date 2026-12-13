@@ -33,6 +33,8 @@ func requiredDeviceFeature(cmd string) string {
 		return syncproto.FeatureAtt
 	case "deviceLayout":
 		return syncproto.FeatureLayout
+	case "ivyRead", "ivyAction":
+		return syncproto.FeatureIvy
 	case "scheduleAction", "scheduleAgent":
 		return "sched1"
 	case "timedSave", "timedAction":
