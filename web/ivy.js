@@ -58,7 +58,7 @@ function onMessage(m) {
     if (req.resource === 'data') { snapshot = { ...m.data, activity: snapshot?.activity }; receivedAt = Date.now(); if (req.acknowledge) unknownAction = false; render(); if (nextJob) { const jobId = nextJob; nextJob = ''; read('job', jobId); } }
     else if (req.resource === 'activity') { if (!snapshot) snapshot = {}; snapshot.activity = m.data; render(); }
     else if (req.resource === 'job') showDetail(m.data);
-    else if (req.resource === 'diff') { const target = detailDialog?.card.querySelector('.ivy-full-diff'); if (target) { target.replaceChildren(pre(m.data?.diff ?? m.data)); target.dataset.loaded = 'true'; if (m.data?.truncated) target.prepend(h('p', { class: 'ivy-warning', text: '差異超過顯示上限，請從 Ivy 原有介面檢查完整內容；此處不開放推送。' })); for (const b of detailDialog.card.querySelectorAll('[data-ivy-action="push"], [data-ivy-action="fixerPush"]')) b.dataset.valid = String(typeof m.data?.diff === 'string' && m.data.truncated === false && b.dataset.reviewable === 'true'); } }
+    else if (req.resource === 'diff') { const target = detailDialog?.card.querySelector('.ivy-full-diff'); if (target) { target.replaceChildren(pre(m.data?.diff ?? m.data)); target.dataset.loaded = 'true'; if (m.data?.truncated) target.prepend(h('p', { class: 'ivy-warning', text: '差異超過顯示上限，請從 Ivy 原有介面檢查完整內容；此處不開放推送。' })); for (const b of detailDialog.card.querySelectorAll('[data-ivy-action="push"], [data-ivy-action="fixerPush"]')) b.dataset.valid = String(R.reviewedDiff(m.data) && b.dataset.reviewable === 'true'); } }
     if (nextJob && !pending && req.resource !== 'data') read('data');
     renderStatus();
   } else if (m.type === 'ivyResult' && R.belongs(actionPending, m, selected)) {
