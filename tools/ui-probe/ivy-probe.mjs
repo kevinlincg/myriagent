@@ -1,0 +1,70 @@
+// 用假宿主驗證完整 Hub 介面；不會連 Ivy 或發送 Slack。
+import { chromium } from 'playwright';
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url));
+const web = path.resolve(here, '../../web');
+const out = process.env.IVY_PROBE_OUT || '/tmp/myriagent-ivy-ui-qa'; mkdirSync(out, { recursive: true });
+const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+const context = await browser.newContext({ viewport: { width: 1360, height: 1000 }, reducedMotion: 'reduce' });
+const page = await context.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+const now = Date.now()/1000;
+const data = { now, kpi: { answered: 42, tool_calls: 109 }, status: { started: now-3600, llm: '本機 Claude', model: '依工作分配模型', writes: 'Kevin 核准後執行', dm: '只收 Kevin', repos: 28, accounts: [{name: 'personal', preferred: true, available: true}, {name: 'Sandra', available: false, cooldown_until: now+600}], jobs: [{ id: 'abcdef12', repo: 'gobe', task: '<img src=x onerror="window.__x=1">修正 Slack bot 管理介面', status: 'review', created: now-500, checks_ok: 5, checks_total: 5 }], write_requests: [{ id: '1234abcd', command: 'kubectl rollout restart deploy/api -n staging', commandDigest: 'a'.repeat(64), status: 'pending', reason: '更新 staging', expires: now+3600, cluster: 'eltrade' }], fixer: { on: true, queued: 1, runs: [{ job: 'abcdef12', repo: 'gobe', outcome: 'review' }] } }, events: [{ t: now, who: 'Kevin', text: '查看服務狀態', outcome: 'ok', reply: '服務正常' }] };
+await page.route('https://myriagent.local/**', route => {
+  const name = new URL(route.request().url()).pathname.split('/').pop() || 'index.html';
+  try { return route.fulfill({ status: 200, contentType: name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : name.endsWith('.html') ? 'text/html' : 'image/x-icon', body: readFileSync(path.join(web, name)) }); } catch { return route.fulfill({ status: 404, body: '' }); }
+});
+await page.addInitScript(({ data }) => {
+  window.__nestedIds=[]; window.__posted=[]; window.__control=false; window.__hold=false; window.__truncated=false; const listeners=[]; let seq=0;
+  window.__host = m => listeners.slice().forEach(fn => fn(m));
+  window.myriagentHubTransport={version:1,ok:true,onMessage(fn){listeners.push(fn)},post(msg){
+    if ((msg.cmd==='ivyRead'||msg.cmd==='ivyAction') && Object.hasOwn(msg,'commandId')) window.__nestedIds.push(msg.commandId);
+    const id='01K00000000000000000'+String(++seq).padStart(7,'0'); window.__posted.push({...msg, commandId:id});
+    if(msg.cmd==='ready')setTimeout(()=>{window.__host({type:'connection',state:'online'});window.__host({type:'init',mode:'main',viewer:{role:'owner'},app:{version:'0.3.0',build:'ivy-test'},accounts:[],conversations:[],providers:[],settings:{},cli:{},remote:{mode:'browser',deviceId:null,devices:[{id:'d_M5',name:'M5',online:true},{id:'d_IMAC',name:'iMac',signedName:'KevindeiMac',online:true}],sync:null}})},0);
+    if(msg.cmd==='ivyRead'&&!window.__hold)setTimeout(()=>{
+      let payload=data;
+      if(msg.resource==='job')payload={...data.status.jobs[0],version:3,head_sha:'0123456789abcdef',result:'全部測試通過',checks:[{name:'測試',verdict:'pass'}]};
+      if(msg.resource==='diff')payload={diff:'diff --git a/app.go b/app.go\n+管理 Ivy',truncated:window.__truncated};
+      if(msg.resource==='activity')payload={events:data.events,truncated:true,totalEvents:430,returnedEvents:1};
+      window.__host({type:'ivyData',deviceId:msg.deviceId,commandId:id,resource:msg.resource,data:payload,capabilities:{enabled:true,control:window.__control}});
+    },40);
+    if(msg.cmd==='ivyAction'&&!window.__hold)setTimeout(()=>window.__host({type:'ivyResult',deviceId:msg.deviceId,commandId:id,action:msg.action,data:{msg:'已接受，等待執行',status:'approved'}}),40);
+    return id;
+  }};
+}, {data});
+await page.goto('https://myriagent.local/#ivy'); await page.waitForSelector('#ivy .ivy-kpi');
+assert.equal(await page.locator('#ivy .ivy-device').inputValue(),'d_IMAC');
+assert.equal(await page.getByRole('button',{name:'建立任務',exact:true}).isDisabled(),true);
+assert.equal(await page.evaluate(()=>window.__x),undefined);
+await page.screenshot({path:path.join(out,'ivy-dark.png'),fullPage:true});
+await page.evaluate(()=>{window.__control=true}); await page.getByRole('button',{name:'重新整理',exact:true}).click(); await page.waitForFunction(()=>!document.querySelector('#ivy .ivy-toolbar .primary').disabled);
+await page.getByRole('button',{name:'核准',exact:true}).click(); await page.getByRole('button',{name:'同意執行',exact:true}).click();
+assert.equal(await page.evaluate(()=>window.__posted.filter(m=>m.cmd==='ivyAction').length),0);
+await page.getByRole('button',{name:'確認送出',exact:true}).click(); await page.waitForFunction(()=>window.__posted.some(m=>m.cmd==='ivyAction'));
+let action=await page.evaluate(()=>window.__posted.find(m=>m.cmd==='ivyAction')); assert.equal(action.body.commandDigest,'a'.repeat(64)); assert.equal(action.action,'approve');
+await page.waitForFunction(()=>!document.querySelector('#ivy .ivy-toolbar .primary').disabled);
+await page.getByRole('button',{name:'任務',exact:true}).click(); await page.locator('.ivy-job').first().click(); await page.getByRole('dialog').waitFor();
+assert.equal(await page.getByRole('button',{name:'同意推送',exact:true}).isDisabled(),true);
+await page.evaluate(()=>window.__truncated=true);
+await page.getByRole('button',{name:'查看完整差異',exact:true}).click(); await page.waitForSelector('.ivy-full-diff .ivy-warning');
+assert.equal(await page.getByRole('button',{name:'同意推送',exact:true}).isDisabled(),true);
+await page.evaluate(()=>window.__truncated=false);
+await page.getByRole('button',{name:'查看完整差異',exact:true}).click(); await page.waitForFunction(()=>!document.querySelector('[data-ivy-action=push]').disabled);
+await page.getByRole('button',{name:'同意推送',exact:true}).click(); await page.getByRole('button',{name:'返回檢查',exact:true}).click();
+await page.getByRole('button',{name:'關閉',exact:true}).last().click();
+await page.getByRole('button',{name:'活動紀錄',exact:true}).click(); await page.waitForSelector('.ivy-caption'); await page.waitForFunction(()=>document.querySelector('.ivy-caption')?.textContent.includes('僅顯示'));
+await page.screenshot({path:path.join(out,'ivy-activity.png'),fullPage:true});
+await page.getByRole('button',{name:'核准',exact:true}).click();
+await page.evaluate(()=>window.__hold=true); await page.getByRole('button',{name:'同意執行',exact:true}).click(); await page.getByRole('button',{name:'確認送出',exact:true}).click();
+await page.evaluate(()=>{const a=window.__posted.filter(m=>m.cmd==='ivyAction').at(-1);window.__host({type:'ivyResult',commandId:a.commandId,deviceId:a.deviceId,error:'timeout',errorCode:'unknown'});window.__hold=false});
+await page.waitForTimeout(5200); assert.equal(await page.getByRole('button',{name:'建立任務',exact:true}).isDisabled(),true);
+await page.getByRole('button',{name:'重新整理',exact:true}).click(); await page.waitForFunction(()=>!document.querySelector('#ivy .ivy-toolbar .primary').disabled);
+assert.deepEqual(await page.evaluate(()=>window.__nestedIds),[]);
+await page.getByRole('button',{name:'總覽',exact:true}).click(); await page.evaluate(()=>document.documentElement.dataset.theme='light'); await page.screenshot({path:path.join(out,'ivy-light.png'),fullPage:true});
+await page.setViewportSize({width:390,height:844}); await page.waitForTimeout(600); await page.evaluate(()=>{document.querySelector('#ivy').scrollTop=0}); const mobileDom=await page.evaluate(()=>({app:document.querySelectorAll('#app').length,ivy:document.querySelectorAll('#ivy').length,topbar:document.querySelectorAll('.topbar').length,height:document.documentElement.scrollHeight,viewport:innerHeight})); assert.deepEqual([mobileDom.app,mobileDom.ivy,mobileDom.topbar],[1,1,1]); await page.screenshot({path:path.join(out,'ivy-mobile.png'),fullPage:false});
+assert.equal(await page.evaluate(()=>document.querySelector('#ivy').scrollWidth > document.querySelector('#ivy').clientWidth+2),false);
+await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true})}); const before=await page.evaluate(()=>window.__posted.filter(m=>m.cmd==='ivyRead').length); await page.waitForTimeout(5500); assert.equal(await page.evaluate(()=>window.__posted.filter(m=>m.cmd==='ivyRead').length),before);
+assert.deepEqual(errors,[]); writeFileSync(path.join(out,'result.json'),JSON.stringify({passed:true,mobileDom,checks:['Hub Ivy entry','iMac default','readonly gate','HTML text safe','approval confirmation + digest','full diff before push','truncated diff blocks push','unknown result explicit refresh','returned transport ID no nested ID','activity limit','dark/light/mobile','hidden polling'],errors},null,2));
+console.log('Ivy browser QA passed:',out); await browser.close();
