@@ -112,3 +112,11 @@ Go 的 `init.layoutSyncRequest` 是這次重建的識別，網頁在套用 `init
 ## 電腦狀態：硬體詳細資訊
 
 已實作獨立的背景硬體採集、`DeviceStats.hardware` 驗證與轉送、卡片概要/展開明細、CPU/記憶體/GPU/溫度走勢及有原因的警示。來源、各平台限制、測試及打包方式見 [hardware-monitor.md](hardware-monitor.md)。Windows C# 採集器與轉送亦已擴充並完成真機探針。新欄位需各台 agent 及 hub 更新才會出現；沒有硬體來源的數值明示未提供。
+
+## 2026-12-13 Ivy Slack bot 的 Hub 管理
+
+- 新增 Hub 的 Ivy 管理入口，經現有簽章同步連線讀取 iMac 的服務總覽、任務、核准、活動與差異；管理動作走 Ivy 原有工作流程。
+- iMac 使用獨立 Ivy enabled/control 政策，不放寬其他遠端操作；保留全域暫停。固定本機橋接端點及0600憑證，不對外開8787。
+- 操作編號跨重連保持穩定，Ivy 持久保存去重結果；送出後傳輸異常明確回報 unknown，不自動重做。
+- 推送核對 head、開工核對版本、寫入核准核對命令摘要與期限；敏感內容先遮蔽再做差異預覽，截斷預覽不能核准推送。
+- 規格與操作見 `docs/go/ivy-integration-plan.md`、`docs/go/ivy-integration.md`。Ivy 原始碼在獨立 skymirror-opsbot 專案，橋接驗證使用假 bot，沒有測試 Slack 寫入。
