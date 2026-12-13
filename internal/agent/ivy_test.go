@@ -133,11 +133,66 @@ func TestIvySignedGateHonorsServiceAndPause(t *testing.T) {
 	ivyTestFiles(t, f.h.root, ivyPolicy{Enabled: true})
 	// 沒有真的連本機Ivy：刪掉憑證後應走到橋接設定錯誤，證明只放行服務政策。
 	os.Remove(filepath.Join(f.h.root, "integrations", "ivy.token"))
-	if result, _ := f.s.rem.execute(f.conn, makeEnvelope()); result.Code != syncproto.CodeConflict {
+	if result, _ := f.s.rem.execute(f.conn, makeEnvelope()); result.Code != syncproto.CodePolicy || !strings.Contains(result.Message, "橋接憑證") {
 		t.Fatalf("應抵達橋接閘門%+v", result)
 	}
 	f.s.cfg.Local.RemotePaused = true
 	if result, _ := f.s.rem.execute(f.conn, makeEnvelope()); result.Code != syncproto.CodePolicy {
 		t.Fatalf("暫停仍需拒絕%+v", result)
+	}
+}
+
+// 操作已送出之後逾時、斷線或收到損壞的回應，不能當成「沒有執行」再重送。
+func TestIvyActionTransportFailureIsUnknownAndNeverRetried(t *testing.T) {
+	for _, failure := range []string{"timeout", "too_large", "invalid_json", "http_error"} {
+		t.Run(failure, func(t *testing.T) {
+			root := t.TempDir()
+			ivyTestFiles(t, root, ivyPolicy{Enabled: true, Control: true})
+			h := &Hub{root: root}
+			s := &syncer{h: h, root: root, cfg: &syncConfig{DeviceID: "d_0000000000000000000000TEST"}}
+			r := &syncRemote{s: s}
+			v := &View{out: make(chan []byte, 5)}
+			calls := 0
+			client := &http.Client{Transport: ivyTestTransport(func(req *http.Request) (*http.Response, error) {
+				calls++
+				b, _ := io.ReadAll(req.Body)
+				if !strings.Contains(string(b), `"op":"action"`) {
+					t.Fatal("沒有送出操作內容")
+				}
+				switch failure {
+				case "timeout":
+					return nil, context.DeadlineExceeded
+				case "too_large":
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(strings.Repeat("x", syncproto.IvyMaxResponse+1)))}, nil
+				case "invalid_json":
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true,"data":`))}, nil
+				default:
+					return &http.Response{StatusCode: 500, Body: io.NopCloser(strings.NewReader("failed after accepting action"))}, nil
+				}
+			})}
+			ivyClients.Store(h, client)
+			defer ivyClients.Delete(h)
+			cid := syncproto.NewULID(time.Now())
+			cmd := map[string]any{"cmd": "ivyAction", "deviceId": s.cfg.DeviceID, "action": "start", "jobId": "deadbeef"}
+			if code, _ := remoteIvy(r, cid, cmd, v); code != "" {
+				t.Fatalf("送出後不能回一般拒絕：%s", code)
+			}
+			if calls != 1 || len(v.out) != 1 {
+				t.Fatalf("不能自動重送，次數%d，回應%d", calls, len(v.out))
+			}
+			var out map[string]any
+			json.Unmarshal(<-v.out, &out)
+			if out["type"] != "ivyResult" || out["commandId"] != cid || out["errorCode"] != "unknown" || !strings.Contains(out["error"].(string), "不要直接重送") {
+				t.Fatal(out)
+			}
+			// 憑證不存在則在送出前就拒絕，確定不會呼叫 HTTP。
+			os.Remove(filepath.Join(root, "integrations", "ivy.token"))
+			if code, _ := remoteIvy(r, syncproto.NewULID(time.Now()), cmd, v); code != syncproto.CodePolicy {
+				t.Fatalf("送出前可明確拒絕%s", code)
+			}
+			if calls != 1 || len(v.out) != 0 {
+				t.Fatal("沒有憑證不可送出操作")
+			}
+		})
 	}
 }
