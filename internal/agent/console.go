@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -207,7 +206,7 @@ func (systemConsole) StartIn(path string, args, env []string, title, workDir str
 	}
 	// 等待的程序本身不需要帳戶的環境（指令在終端機裡跑，環境寫在 run.command）
 	cmd := exec.Command("/bin/sh", watch)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setProcGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, "", fmt.Errorf("無法開啟%s視窗：%v", orDefault(title, "終端機"), err)
 	}
@@ -232,7 +231,7 @@ func (directConsole) StartIn(path string, args, env []string, title, workDir str
 	cmd := exec.Command(path, args...)
 	cmd.Env = env
 	cmd.Dir = workDir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setProcGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, "", err
 	}

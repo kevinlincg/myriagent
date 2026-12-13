@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -95,6 +97,19 @@ type cliInfo struct {
 func searchPaths() []string {
 	home, _ := os.UserHomeDir()
 	dirs := filepath.SplitList(os.Getenv("PATH"))
+	if runtime.GOOS == "windows" {
+		if la := os.Getenv("LOCALAPPDATA"); la != "" {
+			dirs = append(dirs,
+				filepath.Join(la, "Microsoft", "WinGet", "Links"),
+				filepath.Join(la, "Programs", "claude"),
+			)
+		}
+		if ad := os.Getenv("APPDATA"); ad != "" {
+			dirs = append(dirs, filepath.Join(ad, "npm"))
+		}
+		dirs = append(dirs, filepath.Join(home, ".local", "bin"), filepath.Join(home, ".claude", "local"))
+		return dirs
+	}
 	dirs = append(dirs,
 		filepath.Join(home, ".local", "bin"), filepath.Join(home, ".claude", "local"), filepath.Join(home, ".grok", "bin"),
 		filepath.Join(home, ".npm-global", "bin"), filepath.Join(home, "bin"),
@@ -103,6 +118,24 @@ func searchPaths() []string {
 }
 
 func findExecutable(name string) string {
+	if runtime.GOOS == "windows" {
+		if p, err := exec.LookPath(name); err == nil {
+			return p
+		}
+		exts := []string{".exe", ".cmd", ".bat", ""}
+		for _, d := range searchPaths() {
+			if d == "" {
+				continue
+			}
+			for _, ext := range exts {
+				p := filepath.Join(d, name+ext)
+				if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+					return p
+				}
+			}
+		}
+		return ""
+	}
 	for _, d := range searchPaths() {
 		if d == "" {
 			continue

@@ -235,7 +235,7 @@ func (s *syncer) connectOnce(ctx context.Context) error {
 		s.mu.Unlock()
 		s.pushStatus()
 	}()
-	err = s.publishLoop(runCtx, conn)
+	err = s.publishWithClockRenewal(runCtx, conn)
 	if pe := conn.peer.Err(); pe != nil && strings.Contains(pe.Error(), syncproto.CloseRevoked) {
 		return syncFatal{"這台已在伺服器上撤銷：請重新配對"}
 	}

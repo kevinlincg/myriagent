@@ -6,7 +6,6 @@ package procs
 import (
 	"os"
 	"strings"
-	"syscall"
 )
 
 // Proc 是程序表的一列。Start 是建立時間（Unix 微秒；Linux 的精度是 10 毫秒），和 PID 一起認程序
@@ -85,12 +84,12 @@ func KillTree(pid int, start int64) bool {
 	if table, err := List(); err == nil {
 		tree = Descendants(table, Proc{Pid: pid, Start: start})
 	}
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+	if err := killPID(pid); err != nil {
 		return false
 	}
 	for _, p := range tree {
 		if Alive(p.Pid, p.Start) {
-			_ = syscall.Kill(p.Pid, syscall.SIGKILL)
+			_ = killPID(p.Pid)
 		}
 	}
 	return true
