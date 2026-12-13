@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/kevinlincg/myriagent/internal/acp"
@@ -479,7 +478,7 @@ func probeAgy(exe string, env []string, dir string) (status, email string, model
 func runCLI(exe string, args, env []string, dir string, timeout time.Duration) (stdout, stderr string, code int, timedOut bool) {
 	cmd := exec.Command(exe, args...)
 	cmd.Dir, cmd.Env = dir, env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setProcGroup(cmd)
 	var out, errb strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Start(); err != nil {
@@ -498,7 +497,7 @@ func runCLI(exe string, args, env []string, dir string, timeout time.Duration) (
 		}
 		return out.String(), errb.String(), code, false
 	case <-time.After(timeout):
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		killGroup(cmd)
 		<-done
 		return out.String(), errb.String(), -1, true
 	}

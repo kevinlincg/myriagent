@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -130,7 +129,7 @@ func Start(o Options, onMessage func(map[string]any), onExit func(err error, std
 	cmd := exec.Command(o.Executable, Args(o)...)
 	cmd.Dir = o.WorkDir
 	cmd.Env = buildEnv(o)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // 自己一個程序群組：停止時連子程序一起
+	setProcGroup(cmd) // 自己一個程序群組：停止時連子程序一起
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -299,14 +298,7 @@ func (s *Session) Close(grace time.Duration) {
 		return
 	case <-time.After(grace):
 	}
-	if p := s.cmd.Process; p != nil {
-		_ = syscall.Kill(-p.Pid, syscall.SIGTERM)
-		select {
-		case <-s.done:
-		case <-time.After(3 * time.Second):
-			_ = syscall.Kill(-p.Pid, syscall.SIGKILL)
-		}
-	}
+	terminateProcGroup(s.cmd, s.done)
 }
 
 // Pid 程序的 PID（還沒啟動是 0）

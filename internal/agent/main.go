@@ -87,9 +87,12 @@ func Main(args []string) error {
 }
 
 func openBrowser(url string) {
-	if runtime.GOOS == "darwin" {
+	switch runtime.GOOS {
+	case "darwin":
 		_ = exec.Command("open", url).Start()
-	} else {
+	case "windows":
+		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+	default:
 		_ = exec.Command("xdg-open", url).Start()
 	}
 }
