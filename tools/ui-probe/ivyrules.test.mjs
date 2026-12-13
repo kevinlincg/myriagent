@@ -36,3 +36,7 @@ test('上線流程有中文狀態，合併與驗證中都算執行中', () => {
   const summary = R.summaryOf({ status: { jobs: ['working', 'pushing', 'landing', 'verifying', 'landed'].map(status => ({ status })) } });
   assert.equal(summary.active, 4);
 });
+test('只有明確完整的差異回覆才算已檢查，缺欄位不能解鎖推送', () => {
+  assert.equal(R.reviewedDiff({ diff: '+change', truncated: false }), true);
+  for (const data of [null, {}, '+change', { diff: '+change' }, { truncated: false }, { diff: null, truncated: false }, { diff: '+change', truncated: true }]) assert.equal(R.reviewedDiff(data), false);
+});
