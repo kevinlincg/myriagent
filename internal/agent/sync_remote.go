@@ -228,7 +228,11 @@ func (r *syncRemote) execute(conn *syncConn, d *syncproto.CommandDelivery) (sync
 	}
 	if !policyAllowed {
 		h.mu.Unlock()
-		res, out := reject("policy", syncproto.CodePolicy, "這台的設定不允許遠端操作（在這台的設定頁「多電腦同步」允許）")
+		message := "這台的設定不允許遠端操作（在這台的設定頁「多電腦同步」允許）"
+		if name == "ivyRead" || name == "ivyAction" {
+			message = "這台尚未允許 Ivy 存取或管理，或同步／遠端操作已暫停；請檢查 iMac 的 Ivy 整合設定"
+		}
+		res, out := reject("policy", syncproto.CodePolicy, message)
 		lvl := tier.Level
 		res.Tier = &lvl
 		return res, out
