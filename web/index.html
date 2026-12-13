@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="fx.css">
   <link rel="stylesheet" href="monitor.css">
   <link rel="stylesheet" href="schedules.css">
+  <link rel="stylesheet" href="ivy.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -29,6 +30,7 @@
         <button type="button" class="seg-btn" role="tab" data-view="chat"><span>對話</span></button>
         <button type="button" class="seg-btn" role="tab" data-view="dashboard"><span>儀表板</span></button>
         <button type="button" class="seg-btn" role="tab" data-view="schedules" hidden><span>排程</span><i id="schedBadge" class="vs-badge" hidden></i></button>
+        <button type="button" class="seg-btn" role="tab" data-view="ivy" hidden><span>Ivy</span></button>
       </div>
       <div class="grow"></div>
       <button type="button" id="cliBadge" class="cli-badge" hidden></button>
@@ -40,6 +42,7 @@
       <main id="workspace" class="ws" data-count="1" aria-label="對話工作區"></main>
       <section id="dashboard" class="dash" aria-label="儀表板" hidden></section>
       <section id="schedules" class="sched" aria-label="排程" hidden></section>
+      <section id="ivy" class="ivy" aria-label="Ivy 工作控制台" hidden></section>
     </div>
   </div>
 </body>

@@ -1425,7 +1425,7 @@ export function layoutPayload() {
       ...(p.tabsWidth != null ? { tabsWidth: p.tabsWidth } : {}) })),
     focusedPane: focusedId,
     sidebarCollapsed: !!state.sidebarCollapsed,
-    view: state.view,
+    view: state.view === 'ivy' ? 'dashboard' : state.view,
     // 〔同步〕側欄歷史的電腦篩選（WP4.6 D31）：historyScope 是 all 或 local（舊版只認它）、選某一台時另有 historyDevice
     ...layoutDeviceFields(state.filterDevice),
     // 電腦狀態面板（monitor.js）：使用者選過才有（open 或 closed），沒選過省略＝視窗夠寬才顯示

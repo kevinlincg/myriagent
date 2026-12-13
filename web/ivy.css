@@ -1,0 +1,54 @@
+/* Ivy 整頁沿用主題與標準控制，不使用跨站 frame。 */
+.ivy { flex: 1; min-width: 0; overflow: auto; background: var(--bg-pane); color: var(--text); }
+.ivy[hidden] { display: none; }
+.ivy-inner { max-width: 1320px; padding: 30px 36px 70px; margin: auto; }
+.ivy-head, .ivy-brand, .ivy-toolbar, .ivy-job-top, .ivy-actions { display: flex; align-items: center; gap: 12px; }
+.ivy-head { justify-content: space-between; flex-wrap: wrap; gap: 22px; margin-bottom: 22px; }
+.ivy-brand h1 { color: var(--text-hi); font-size: 23px; font-weight: 650; letter-spacing: -.4px; margin: 0 0 5px; }
+.ivy-brand p { color: var(--text-3); font-size: 12px; margin: 0; }
+.ivy-avatar, .ivy-emblem { display: grid; place-items: center; border: 1px solid color-mix(in srgb, var(--link) 45%, var(--border)); color: var(--link); background: color-mix(in srgb, var(--link) 9%, var(--bg-raised)); font: 600 27px Georgia, serif; width: 48px; height: 48px; border-radius: 15px; }
+.ivy-toolbar { flex-wrap: wrap; gap: 8px; }
+.ivy-device { max-width: 250px; min-height: 32px; padding: 5px 28px 5px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-raised); color: var(--text-hi); font: inherit; font-size: 12px; }
+.ivy-banner { padding: 12px 15px; border: 1px solid var(--border); border-radius: 10px; color: var(--text-2); background: var(--bg-raised); font-size: 12px; line-height: 1.6; }
+.ivy-banner[data-tone=warning] { border-color: color-mix(in srgb, var(--orange) 45%, var(--border)); color: var(--text-hi); }
+.ivy-banner[data-tone=ok] { border-color: color-mix(in srgb, var(--green) 40%, var(--border)); }
+.ivy-meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--text-3); font-size: 11px; margin: 10px 2px 25px; }
+.ivy-tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--border); margin-bottom: 24px; }
+.ivy-tab { background: none; color: var(--text-3); padding: 0 0 12px; border: 0; border-bottom: 2px solid transparent; cursor: pointer; font: inherit; font-size: 13px; }
+.ivy-tab[aria-pressed=true] { color: var(--text-hi); border-bottom-color: var(--link); font-weight: 600; }
+.ivy-tab:hover { color: var(--text-hi); }
+.ivy-content { display: grid; gap: 18px; }
+.ivy-kpis { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; }
+.ivy-kpi { background: var(--bg-raised); border: 1px solid var(--border); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 8px; }
+.ivy-kpi strong { color: var(--text-hi); font-size: 29px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ivy-kpi span, .ivy-caption, .ivy-empty { color: var(--text-3); font-size: 12px; line-height: 1.7; }
+.ivy-columns { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; }
+.ivy-panel { min-width: 0; padding: 20px; background: var(--bg-raised); border: 1px solid var(--border); border-radius: 12px; }
+.ivy-panel h2 { color: var(--text-hi); font-size: 14px; font-weight: 600; margin: 0 0 15px; }
+.ivy-panel > p { font-size: 12px; color: var(--text-2); }
+.ivy-facts { display: grid; grid-template-columns: 90px minmax(0,1fr); gap: 12px; font-size: 12px; margin: 0; }
+.ivy-facts dt { color: var(--text-3); } .ivy-facts dd { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
+.ivy-accounts { display: grid; gap: 10px; }
+.ivy-account { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; padding: 11px; border-radius: 8px; background: var(--bg-pane); font-size: 12px; }
+.ivy-account strong { color: var(--text-hi); } .ivy-account small { color: var(--text-3); font-size: 11px; }
+.ivy-tag { display: inline-block; white-space: nowrap; color: var(--text-2); background: var(--bg-pane); border: 1px solid var(--border); border-radius: 99px; padding: 2px 8px; font-size: 10px; }
+.ivy-job { display: block; width: 100%; text-align: left; cursor: pointer; border: 1px solid var(--border); background: var(--bg-pane); border-radius: 9px; color: var(--text-2); padding: 15px; margin-top: 10px; font: inherit; }
+.ivy-job:hover { border-color: var(--link); } .ivy-job:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.ivy-job p { font-size: 12px; line-height: 1.7; margin: 8px 0; overflow-wrap: anywhere; }
+.ivy-job strong { font-size: 13px; color: var(--text-hi); } .ivy-job small { color: var(--text-3); font-size: 11px; }
+.ivy-job-top { flex-wrap: wrap; gap: 9px; } .ivy-id { color: var(--text-3); font-size: 11px; font-family: var(--mono); overflow-wrap: anywhere; }
+.ivy-approval { padding: 17px 0; border-top: 1px solid var(--border); } .ivy-approval:first-of-type { border-top: 0; }
+.ivy-approval p, .ivy-approval small, .ivy-detail p { font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.ivy-approval small { color: var(--text-3); } .ivy-actions { flex-wrap: wrap; margin-top: 13px; gap: 8px; }
+.ivy-pre { max-height: 380px; overflow: auto; border-radius: 7px; background: var(--bg-pane); border: 1px solid var(--border); color: var(--text-2); padding: 12px; font: 11px/1.8 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ivy-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); font-size: 12px; }
+.ivy-event { border-top: 1px solid var(--border); font-size: 12px; }
+.ivy-event summary { cursor: pointer; display: flex; gap: 10px; flex-wrap: wrap; padding: 13px 0; color: var(--text-2); line-height: 1.7; }
+.ivy-event time { color: var(--text-3); font-size: 11px; min-width: 140px; } .ivy-event-title { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+.ivy-welcome { padding: 60px 20px; text-align: center; } .ivy-emblem { margin: 0 auto 20px; width: 72px; height: 72px; border-radius: 22px; font-size: 38px; }
+.ivy-welcome h2 { font-size: 19px; font-weight: 500; color: var(--text-hi); }
+.ivy-field { display: grid; gap: 8px; color: var(--text-2); font-size: 12px; margin: 15px 0; }
+.ivy-input { width: 100%; box-sizing: border-box; background: var(--bg-pane); color: var(--text-hi); border: 1px solid var(--border); border-radius: 7px; padding: 10px; font: inherit; line-height: 1.7; resize: vertical; }
+.ivy-detail { display: grid; gap: 10px; } .ivy-task { white-space: pre-wrap; } .ivy-warning { color: var(--orange); }
+@media(max-width: 850px) { .ivy-inner { padding: 22px 18px 50px; } .ivy-head { align-items: flex-start; } .ivy-columns { grid-template-columns: 1fr; } .ivy-kpis { gap: 8px; } .ivy-kpi { padding: 14px; } }
+@media(max-width: 520px) { .ivy-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); } .ivy-toolbar { width: 100%; } .ivy-device { flex: 1; min-width: 100px; } .ivy-brand h1 { font-size: 20px; } .ivy-panel { padding: 15px; } .ivy-tabs { gap: 19px; } .ivy-facts { grid-template-columns: 76px minmax(0,1fr); gap: 10px; } }

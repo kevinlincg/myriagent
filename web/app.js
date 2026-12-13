@@ -47,6 +47,7 @@ import { initSidebar, renderAccounts, renderHistory, renderTokens, markActive, t
 import { initDrawer } from './drawer.js';
 import * as dash from './dashboard.js';
 import * as sched from './schedules.js';
+import * as ivy from './ivy.js';
 import { badgeCount as scheduleBadgeCount } from './schedulerules.js';
 import { openSettings, refreshSettings, refreshAppSettings } from './settings.js';
 import { cliBadgeState } from './hotupdate.js';
@@ -91,6 +92,7 @@ const sidebarEl = $('sidebar');
 const workspaceEl = $('workspace');
 const dashboardEl = $('dashboard');
 const schedulesEl = $('schedules');
+const ivyEl = $('ivy');
 const cliBadge = $('cliBadge');
 /** 電腦狀態面板沒有選過顯示或收起（layout.monitor 沒有值）時，視窗至少這麼寬才顯示 */
 const MONITOR_AUTO_MIN_WIDTH = 1200;
@@ -122,7 +124,7 @@ btnSidebar.addEventListener('click', () => toggleSidebar());
 $('btnSettings').append(icon('gear'));
 $('btnSettings').addEventListener('click', () => openSettings());
 /** 檢視鈕的圖示：各頁各一個（手機寬度只剩圖示，app.css 的 .view-switch，要分得出來） */
-const VIEW_ICON = { chat: 'chat', dashboard: 'gauge', schedules: 'clock' };
+const VIEW_ICON = { chat: 'chat', dashboard: 'gauge', schedules: 'clock', ivy: 'terminal' };
 for (const b of document.querySelectorAll('#viewSwitch [data-view]')) {
   b.prepend(icon(VIEW_ICON[b.dataset.view] || 'gauge'));
   // 只剩圖示時的名稱（提示）；排程的提示之後由 renderScheduleSwitch 換成帶數字的
@@ -216,6 +218,7 @@ function applyHubAvailability() {
   if (!isHub) return;
   const live = !!(state.connection && state.connection.state === 'online' && state.hubInit);
   dashboardEl.inert = !live;
+  ivyEl.inert = !live;
   workspaceEl.inert = !state.ready;
   sidebarEl.inert = !state.ready;
   for (const b of document.querySelectorAll('#viewSwitch [data-view]')) b.disabled = !state.ready;
@@ -231,6 +234,7 @@ const api = { workspace: ws.api, dashboard: { openAddAccount: dash.openAddAccoun
 initSidebar(sidebarEl, api);
 dash.initDashboard(dashboardEl, api);
 sched.initSchedules(schedulesEl, api);
+ivy.initIvy(ivyEl);
 // 整頁不縮放（app.css 的 touch-action 一節）：iOS Safari 的兩指捏合只能擋它自己的 gesture 事件（viewport 的 user-scalable=no 新版 iOS 不理）；
 // 燈箱的捏合放大走 pointer 事件、不受影響。其他瀏覽器沒有這幾個事件
 for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
@@ -283,22 +287,26 @@ function playViewParts(page) {
   setTimeout(() => { if (viewPartsWatch === watch) { watch.disconnect(); viewPartsWatch = null; } }, VIEW_FX_MS);
 }
 
+let ivyHashApplied = false;
 function setView(v) {
   if (state.mode === 'popout') v = 'chat';
   // 多人協作：協作人只有對話（儀表板、排程都是擁有者的）
   if (isCollaborator() && v !== 'chat') return;
-  if (v !== 'chat' && v !== 'dashboard' && v !== 'schedules') return;
+  if (v !== 'chat' && v !== 'dashboard' && v !== 'schedules' && v !== 'ivy') return;
   // 排程頁只在宿主掛了排程讀取器時有（瀏覽器版還沒有）
   if (v === 'schedules' && !sched.available()) return;
+  if (v === 'ivy' && !isHub) return;
   if (state.view === v) return;
   if (state.view === 'schedules') sched.onHidden();
+  if (state.view === 'ivy') ivy.onHidden();
   state.view = v;
   applyChrome();
   ws.setChatVisible(v === 'chat');
   if (v === 'dashboard') { dash.render(true); dash.onShown(); }
   if (v === 'schedules') sched.onShown();
+  if (v === 'ivy') ivy.onShown();
   // 第十批：換頁時新的一頁淡入、往上滑一點，儀表板與排程頁的區塊依序進場（fx.css 的 .fx-view-in、.fx-view-part；一次性，只動 transform／opacity）
-  const page = v === 'dashboard' ? dashboardEl : v === 'schedules' ? schedulesEl : workspaceEl;
+  const page = v === 'dashboard' ? dashboardEl : v === 'schedules' ? schedulesEl : v === 'ivy' ? ivyEl : workspaceEl;
   replayClass(page, 'fx-view-in', VIEW_FX_MS);
   playViewParts(page);
   ws.refreshTabs();
@@ -344,7 +352,7 @@ function applyChrome() {
   const popout = state.mode === 'popout';
   document.body.classList.toggle('mode-popout', popout);
   // 排程頁和儀表板一樣是整頁（不顯示側欄、側欄鈕、電腦狀態的開關）
-  appEl.classList.toggle('view-dashboard', state.view === 'dashboard' || state.view === 'schedules');
+  appEl.classList.toggle('view-dashboard', state.view === 'dashboard' || state.view === 'schedules' || state.view === 'ivy');
   appEl.classList.toggle('view-schedules', state.view === 'schedules');
   appEl.classList.toggle('sidebar-collapsed', !!state.sidebarCollapsed);
   // 手機版收起時不拿掉側欄：往左滑出畫面後才藏起來（app.css 的 visibility），遮罩跟著淡出
@@ -354,7 +362,7 @@ function applyChrome() {
   // 手機版的側欄與電腦狀態是蓋在對話上的抽屜，照舊拿掉
   const other = state.view !== 'chat';
   const park = other && !phone;
-  for (const [el, v] of [[dashboardEl, 'dashboard'], [schedulesEl, 'schedules']]) {
+  for (const [el, v] of [[dashboardEl, 'dashboard'], [schedulesEl, 'schedules'], [ivyEl, 'ivy']]) {
     setHidden(el, false);
     setParked(el, state.view !== v);
   }
@@ -386,6 +394,7 @@ function applyChrome() {
     b.setAttribute('aria-selected', String(on));
   }
   renderScheduleSwitch();
+  document.querySelector('[data-view="ivy"]').hidden = !isHub || popout || isCollaborator();
 }
 
 /** 頂端的「排程」鈕：宿主掛了排程讀取器才顯示（彈出視窗、瀏覽器版沒有）；列入管理的排程最近一次失敗幾個寫在右上角 */
@@ -877,6 +886,8 @@ function onInit(m) {
     if (state.view !== 'chat') ws.setChatVisible(false);
   }
   state.ready = true;
+  ivy.afterInit();
+  if (!ivyHashApplied && isHub) { ivyHashApplied = true; if (!isCollaborator() && location.hash === '#ivy' && state.view !== 'ivy') setView('ivy'); }
   dash.markDirty();
   dash.render(state.view === 'dashboard');
   if (state.view === 'dashboard') dash.onShown();
