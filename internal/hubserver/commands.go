@@ -283,6 +283,10 @@ func (g *gateway) issue(bc *browserConn, browserCID, deviceID string, conv *stri
 
 // issueFrom：issue 的通用版，發起者可以是瀏覽器或另一台電腦
 func (g *gateway) issueFrom(o cmdOrigin, deviceID string, conv *string, cmd map[string]any, tier syncproto.Tier, draftID, text string) {
+	if (cmd["cmd"] == "ivyRead" || cmd["cmd"] == "ivyAction") && (o.bc == nil || o.peerDev != "") {
+		g.resultToOrigin(o, "rejected", syncproto.CodePolicy, "Ivy 只接受 Hub 擁有者的管理頁操作", nil)
+		return
+	}
 	d := g.devices[deviceID]
 	if d == nil || d.row.RevokedAt != 0 || d.conn == nil {
 		g.resultToOrigin(o, "rejected", syncproto.CodeOffline, "那台電腦目前沒有連線", nil)
@@ -495,6 +499,10 @@ func (g *gateway) commandOutput(deviceID string, o syncproto.CommandOutput) {
 			return
 		}
 		typ, _ = msg["type"].(string)
+	}
+	if p.name == "ivyRead" || p.name == "ivyAction" {
+		msg["commandId"] = p.browserCID
+		msg["deviceId"] = p.deviceID
 	}
 	if local, ok := msg["conversationId"].(string); ok {
 		if p.draftID != "" {

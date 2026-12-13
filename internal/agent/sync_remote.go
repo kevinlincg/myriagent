@@ -222,7 +222,11 @@ func (r *syncRemote) execute(conn *syncConn, d *syncproto.CommandDelivery) (sync
 	if local.RemotePaused {
 		level = "Off"
 	}
-	if !syncproto.PolicyAllows(level, local.AllowRemoteFullAccess, tier) {
+	policyAllowed := syncproto.PolicyAllows(level, local.AllowRemoteFullAccess, tier)
+	if handled, allowed := ivyRemotePolicy(h.root, name, body.Issuer.Kind, local, tier); handled {
+		policyAllowed = allowed
+	}
+	if !policyAllowed {
 		h.mu.Unlock()
 		res, out := reject("policy", syncproto.CodePolicy, "這台的設定不允許遠端操作（在這台的設定頁「多電腦同步」允許）")
 		lvl := tier.Level
