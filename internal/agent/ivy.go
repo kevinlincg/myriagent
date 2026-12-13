@@ -108,24 +108,29 @@ type ivyBridgeResponse struct {
 	Msg   string          `json:"msg"`
 }
 
+// ivyNotSent 是在送出 HTTP 之前就失敗；這種情況能確定 Ivy 沒有收到操作。
+type ivyNotSent string
+
+func (e ivyNotSent) Error() string { return string(e) }
+
 func ivyBridgeCall(ctx context.Context, root string, request ivyBridgeRequest, client *http.Client) (ivyBridgeResponse, error) {
 	var result ivyBridgeResponse
 	path := filepath.Join(root, "integrations", "ivy.token")
 	fi, err := os.Lstat(path)
 	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0077 != 0 {
-		return result, errors.New("Ivy 尚未設定本機橋接憑證")
+		return result, ivyNotSent("Ivy 尚未設定本機橋接憑證")
 	}
 	token, err := os.ReadFile(path)
 	if err != nil {
-		return result, errors.New("無法讀取 Ivy 本機橋接憑證")
+		return result, ivyNotSent("無法讀取 Ivy 本機橋接憑證")
 	}
 	secret := strings.TrimSpace(string(token))
 	if len(secret) < 32 || len(secret) > 256 || strings.ContainsAny(secret, "\r\n\x00") {
-		return result, errors.New("Ivy 本機橋接憑證格式錯誤")
+		return result, ivyNotSent("Ivy 本機橋接憑證格式錯誤")
 	}
 	raw, err := json.Marshal(request)
 	if err != nil {
-		return result, errors.New("Ivy 請求格式錯誤")
+		return result, ivyNotSent("Ivy 請求格式錯誤")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ivyBridgeURL, bytes.NewReader(raw))
 	if err != nil {
@@ -181,6 +186,17 @@ func remoteIvy(r *syncRemote, cid string, cmd map[string]any, v *View) (string, 
 	client := ivyClientOf(s.h)
 	response, err := ivyBridgeCall(ctx, s.root, request, client)
 	if err != nil {
+		var notSent ivyNotSent
+		if errors.As(err, &notSent) {
+			return syncproto.CodePolicy, err.Error()
+		}
+		if op == "action" {
+			// 送出後的任何網路／回應錯誤，都不能宣稱沒有執行；也不能另開編號重送。
+			s.h.mu.Lock()
+			s.h.sendTo(v, map[string]any{"type": "ivyResult", "commandId": cid, "deviceId": own, "action": cmd["action"], "jobId": cmd["jobId"], "capabilities": ivyPolicyOf(s.root), "data": nil, "errorCode": "unknown", "error": "Ivy 操作結果尚未確認；請重新讀取任務與活動紀錄，不要直接重送。"})
+			s.h.mu.Unlock()
+			return "", ""
+		}
 		return syncproto.CodeConflict, err.Error()
 	}
 	out := map[string]any{"type": typ, "commandId": cid, "deviceId": own, "resource": cmd["resource"], "action": cmd["action"], "jobId": cmd["jobId"], "capabilities": ivyPolicyOf(s.root), "data": response.Data, "error": nil, "errorCode": nil}
