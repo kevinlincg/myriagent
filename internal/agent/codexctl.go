@@ -81,7 +81,7 @@ func (h *Hub) codexHeader(c *Conv, hd *Header) {
 	if c.Meta.CodexMode != "" {
 		mode = c.Meta.CodexMode
 	}
-	hd.Codex = map[string]any{"goal": goal, "busy": st.busy, "serviceTier": tier, "mode": mode, "hasPlan": hasPlan, "selectedSkills": skills}
+	hd.Codex = map[string]any{"goal": goal, "busy": st.busy, "serviceTier": tier, "mode": mode, "hasPlan": hasPlan, "selectedSkills": skills, "summary": c.Meta.CodexSummary, "runtimeVersion": codexRuntimeVersion(c)}
 }
 
 // codexGoalEvent：thread/goal/updated、thread/goal/cleared（呼叫時持有 h.mu）
@@ -106,6 +106,9 @@ func cmdCodexControl(h *Hub, v *View, c *Conv, msg map[string]any) {
 	if c == nil || c.Meta.Provider != "Codex" {
 		reply["error"] = "請在這台電腦的 Codex 對話操作"
 		h.sendTo(v, reply)
+		return
+	}
+	if h.codexLocalControl(v, c, msg, reply) {
 		return
 	}
 	if h.closing || contextHandoffActive(c) || contextSwitchWaiting(c) {
@@ -144,8 +147,8 @@ func cmdCodexControl(h *Hub, v *View, c *Conv, msg map[string]any) {
 
 // codexControlSnap：控制當下的對話設定（goroutine 不持有鎖，先抄一份）
 type codexControlSnap struct {
-	accountID, wd, convDir, model, effort, permission, tier, mode, thread string
-	sessionStarted, running, draft                                        bool
+	accountID, wd, convDir, model, effort, permission, tier, mode, thread, summary string
+	sessionStarted, running, draft                                                 bool
 }
 
 func (h *Hub) codexControlSnapshot(c *Conv) codexControlSnap {
@@ -153,7 +156,7 @@ func (h *Hub) codexControlSnapshot(c *Conv) codexControlSnap {
 		accountID: c.Meta.AccountID, wd: c.workDir(h), convDir: h.convDir(c.Meta.ID), model: codexOptionValue(c.Meta.Model),
 		effort: codexOptionValue(c.Meta.Effort), permission: c.Meta.Permission, tier: c.Meta.CodexServiceTier, mode: c.Meta.CodexMode,
 		sessionStarted: c.Meta.SessionStarted, running: c.running,
-		draft: c.Meta.IsDraft,
+		draft: c.Meta.IsDraft, summary: c.Meta.CodexSummary,
 	}
 	if c.Meta.SessionStarted {
 		s.thread = c.Meta.SessionID
@@ -358,6 +361,9 @@ func codexApplyControlSettings(p *codexProc, thread string, s codexControlSnap, 
 	}
 	if s.effort != "" {
 		params["effort"] = s.effort
+	}
+	if s.summary != "" {
+		params["summary"] = s.summary
 	}
 	if s.tier != "" {
 		params["serviceTier"] = s.tier
@@ -575,12 +581,12 @@ func (h *Hub) codexControlRun(c *Conv, action string, msg map[string]any, s code
 
 // codexTurnSettings：這一輪送出當下的 Codex 控制設定（存在對話 meta 的）
 type codexTurnSettings struct {
-	tier, mode string
-	skills     []CodexSkill
+	tier, mode, summary string
+	skills              []CodexSkill
 }
 
 func codexTurnSettingsOf(c *Conv) codexTurnSettings {
-	return codexTurnSettings{tier: c.Meta.CodexServiceTier, mode: c.Meta.CodexMode, skills: append([]CodexSkill(nil), c.Meta.CodexSkills...)}
+	return codexTurnSettings{tier: c.Meta.CodexServiceTier, mode: c.Meta.CodexMode, summary: c.Meta.CodexSummary, skills: append([]CodexSkill(nil), c.Meta.CodexSkills...)}
 }
 
 // codexPrepareTurn：turn/start 的參數加上速度、規劃模式、指定的技能；/compact、/review 改成專用 RPC（先把設定套用到 thread）。
@@ -591,7 +597,7 @@ func (h *Hub) codexPrepareTurn(p *codexProc, snap codexSnapshot, thread, text st
 	if err != nil {
 		return "", nil, err
 	}
-	cs := codexControlSnap{wd: snap.cwd, convDir: snap.convDir, model: snap.model, effort: snap.effort, permission: snap.permission, tier: ts.tier, mode: ts.mode}
+	cs := codexControlSnap{wd: snap.cwd, convDir: snap.convDir, model: snap.model, effort: snap.effort, permission: snap.permission, tier: ts.tier, mode: ts.mode, summary: ts.summary}
 	if isSpecial {
 		if snap.started && snap.sessionID != "" {
 			g, err := codexCall(p, "thread/goal/get", map[string]any{"threadId": snap.sessionID})
@@ -618,6 +624,9 @@ func (h *Hub) codexPrepareTurn(p *codexProc, snap codexSnapshot, thread, text st
 	h.mu.Unlock()
 	if err := codexApplyMode(p, params, ts.mode, snap.model, snap.effort, mainModel); err != nil {
 		return "", nil, err
+	}
+	if ts.summary != "" {
+		params["summary"] = ts.summary
 	}
 	if ts.tier != "" {
 		params["serviceTier"] = ts.tier

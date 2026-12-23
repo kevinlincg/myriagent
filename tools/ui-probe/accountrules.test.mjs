@@ -737,7 +737,7 @@ test('backgroundSwitchConfirm_背景工作還在跑時換帳戶_預設等背景�
     { value: 'now', label: '現在換（停掉背景工作）' },
     { value: 'turnEnd', label: '背景工作結束後再換', primary: true },
   ]);
-  assert.ok(d.detail.includes('「Claude 副帳戶」會收到先前的完整對話與被停掉的背景工作'));
+  assert.ok(d.detail.includes('「Claude 副帳戶」會收到先前對話的節錄與被停掉的背景工作'));
   assert.ok(A.backgroundSwitchConfirm('Codex Pro', 'Claude', 'Codex', bg).detail.includes('「Codex Pro」會收到先前對話的節錄與被停掉的背景工作'));
   assert.equal(A.backgroundSwitchConfirm('x', 'Claude', 'Claude', { count: 1, tasks: [{ tool: '執行指令', title: 'npm run dev' }] }).message,
     '還有 1 個背景工作在跑（npm run dev）。換帳戶會關掉目前的程序，背景工作會跟著停止。');

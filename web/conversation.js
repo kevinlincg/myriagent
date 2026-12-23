@@ -2940,7 +2940,7 @@ export class ConvView {
     const fp = this.folderPicker();
     if (!fp.enabled) { if (fp.reason) toast(fp.reason, 'error'); return; }
     const hd = this.header;
-    if (hd.deviceId) {
+    if (hd.deviceId && state.hostCapabilities?.deviceBrowse !== false) {
       pickDeviceFolder(hd.deviceId, {
         current: hd.customFolder ? hd.workingDirectory : null,
         recent: hd.recentFolders,

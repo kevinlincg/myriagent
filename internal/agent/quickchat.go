@@ -9,13 +9,7 @@ import (
 	"time"
 )
 
-// 臨時對話（quickChat／quickChatEnd；C# AgentHub.QuickChat.cs、QuickChatRules.cs）：右上角的對話鈕開一個浮動面板，問日常、不屬於任何專案的問題，
-// 可以選帳戶、模型與推理強度、不用選工作資料夾，問完不留紀錄。是一般的對話（同樣的會話、權限、核准），只是：
-//   - meta 的 ephemeral＝true：不列在對話清單與搜尋、工作資料夾是對話自己的工作區；
-//   - 網頁關掉面板時送 quickChatEnd：停下程序、刪掉對話資料夾，連 CLI 自己留的逐字稿（Claude 的 projects/…、Codex 的 rollout）一起刪；
-//   - app 下次啟動時，上次沒刪掉的（當掉、直接結束）一樣刪掉（loadConversations → cleanupEphemeral）。
-//
-// 朗讀（speakItem）屬語音那一組，不在這裡。「只留在這台、不同步」：同步政策那一塊還沒移植，臨時對話不在 conversationList，同步引擎照該清單取對話
+// 臨時對話只留在這台、不列入一般清單；保留最近十則，關掉面板可再開回來接著問。
 
 const quickChatTitle = "臨時對話"
 
@@ -24,11 +18,15 @@ var quickChatTraceDelays = []time.Duration{3 * time.Second, 10 * time.Second, 10
 
 func init() {
 	registerCommand("quickChat", func(h *Hub, v *View, c *Conv, msg map[string]any) {
-		h.quickChat(v, str(msg, "accountId"), msg["paneId"])
+		if id := str(msg, "conversationId"); id != "" {
+			h.openQuickChatHistory(v, id, msg["paneId"])
+		} else {
+			h.quickChat(v, str(msg, "accountId"), msg["paneId"])
+		}
 	})
 	registerCommand("quickChatEnd", func(h *Hub, v *View, c *Conv, msg map[string]any) {
 		if c != nil {
-			h.endQuickChat(c)
+			h.releaseQuickChat(v, c)
 		}
 	})
 }
@@ -89,8 +87,8 @@ func (h *Hub) quickChat(v *View, accountID string, paneID any) {
 	h.pushAccounts()
 }
 
-// endQuickChat：關掉面板。只收臨時對話：停下、刪掉對話與 CLI 的逐字稿；草稿（還沒送出過）直接丟掉
-func (h *Hub) endQuickChat(c *Conv) {
+// deleteQuickChat：刪歷史或修剪時，停下並刪掉臨時對話與 CLI 逐字稿；草稿直接丟掉
+func (h *Hub) deleteQuickChat(c *Conv) {
 	if !c.Meta.Ephemeral {
 		return
 	}
@@ -106,15 +104,6 @@ func (h *Hub) endQuickChat(c *Conv) {
 	h.deleteConversation(c)
 	if trace != nil {
 		go trace.deleteLater(quickChatTraceDelays)
-	}
-}
-
-// cleanupEphemeral：啟動時上次沒刪掉的臨時對話：資料夾與 CLI 的逐字稿刪掉
-func (h *Hub) cleanupEphemeral(meta ConvMeta) {
-	trace := h.cliTraceOf(meta)
-	_ = os.RemoveAll(h.convDir(meta.ID))
-	if trace != nil {
-		go trace.deleteLater([]time.Duration{0})
 	}
 }
 

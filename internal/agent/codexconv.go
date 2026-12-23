@@ -33,9 +33,11 @@ type codexProc struct {
 	readyCh   chan struct{}
 	initErr   error
 
-	threadID  string
-	turnID    string
-	mainModel string
+	threadID       string
+	turnID         string
+	mainModel      string
+	runtime        map[string]any
+	runtimeVersion int64
 
 	turnSeq            int  // 每次送出加一：準備中的 goroutine 據此知道這一輪還是不是它的
 	preparing          bool // turn/start 還沒有回應
@@ -444,6 +446,9 @@ func (h *Hub) codexRememberThread(convID string, p *codexProc, seq int, thread s
 	if c == nil || c.proc != p {
 		return
 	}
+	p.runtime = codexRuntimeSettings(res, nil)
+	p.runtimeVersion++
+	c.dirtyHeader = true
 	p.threadID = thread
 	if m := str(res, "model"); m != "" && p.mainModel == "" {
 		p.mainModel = m
@@ -587,6 +592,7 @@ func (h *Hub) onCodexNotify(convID string, p *codexProc, method string, params m
 	if c == nil || c.proc != p {
 		return
 	}
+	h.observeCodexRuntime(c, p, method, params)
 	// 主對話以外的 thread（multi_agent 的子代理）：這一輪的狀態只看主對話，子代理的過程畫在它的「子代理」卡片上
 	if th := str(params, "threadId"); p.threadID != "" && th != "" && th != p.threadID {
 		h.codexChildEvent(c, p, method, params)

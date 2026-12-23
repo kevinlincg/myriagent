@@ -44,6 +44,7 @@ export function refreshQuickChat() {
   const hide = isCollaborator() || state.mode === 'popout';
   if (btn) setHidden(btn, hide);
   if (hide && open) closePanel();
+  if (panel) setHidden(panel.btnHist, state.hostCapabilities?.quickChatHistory === false);
   paintAccount();
 }
 
@@ -68,6 +69,7 @@ function build() {
   // 歷史（2026-12-20）：留著的最近幾則，點一則開回面板接著問
   const btnHist = h('button', { type: 'button', class: 'ibtn sm', title: '歷史：回顧、接續最近的臨時對話', 'aria-label': '臨時對話的歷史', 'aria-haspopup': 'menu', 'aria-expanded': 'false', dataset: { field: 'quickHistory' } }, icon('clock'));
   btnHist.addEventListener('click', () => toggleHistoryMenu(btnHist));
+  setHidden(btnHist, state.hostCapabilities?.quickChatHistory === false);
   const btnStop = h('button', { type: 'button', class: 'ibtn sm', title: '停止朗讀', 'aria-label': '停止朗讀', dataset: { field: 'quickStopSpeak' } }, icon('stop'));
   btnStop.addEventListener('click', () => stopSpeaking());
   // 自動朗讀回覆（2026-11-17 使用者要求，預設開）：每一輪回答完自動念最後的回答
@@ -211,6 +213,7 @@ function currentId() {
 }
 
 function requestHistory() {
+  if (state.hostCapabilities?.quickChatHistory === false) return;
   post({ cmd: 'quickChatHistory' });
 }
 

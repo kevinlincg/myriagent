@@ -1,7 +1,7 @@
 // 已讀的純規則（Web/readrules.js）：看過與提醒的先後、什麼時候再送一次、收到的形狀
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { READ_SLACK_MS, readCovers, readKey, parseReads } from '../../src/Myriagent/Web/readrules.js';
+import { READ_SLACK_MS, readCovers, readKey, parseReads } from '../../web/readrules.js';
 
 test('看過之前開始閃的算看過了，之後才開始的不算', () => {
   const now = 1_000_000;

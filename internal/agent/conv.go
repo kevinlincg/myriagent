@@ -32,6 +32,7 @@ type ConvMeta struct {
 	LastTurn         string `json:"lastTurn,omitempty"`
 	// Codex 對話的控制（codexctl.go）：下一輪的 turn/start 才帶
 	CodexServiceTier string       `json:"codexServiceTier,omitempty"`
+	CodexSummary     string       `json:"codexSummary,omitempty"`
 	CodexMode        string       `json:"codexMode,omitempty"`
 	CodexSkills      []CodexSkill `json:"codexSkills,omitempty"`
 	IsDraft          bool         `json:"-"`
@@ -109,10 +110,6 @@ func (h *Hub) loadConversations() {
 		if err != nil || json.Unmarshal(b, &meta) != nil || meta.ID == "" {
 			continue
 		}
-		if meta.Ephemeral {
-			h.cleanupEphemeral(meta) // 上次沒刪掉的臨時對話（當掉、直接結束）：不載入、整個刪掉
-			continue
-		}
 		c := &Conv{Meta: meta}
 		c.init()
 		if b, err := os.ReadFile(filepath.Join(dir, "items.json")); err == nil {
@@ -130,6 +127,7 @@ func (h *Hub) loadConversations() {
 		c.loadPendingAttachments(h)
 		h.convs[meta.ID] = c
 	}
+	h.pruneQuickChats()
 }
 
 func (c *Conv) save(h *Hub) {

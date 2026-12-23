@@ -54,9 +54,9 @@ function settingsDescription(first, last, fullContext) {
   const end = text.indexOf(last, start);
   assert.ok(start >= 0 && end > start);
   // 最後一列另外帶著外層 put(...) 的結尾，只去掉外層，不剝除 row(...)。
-  const rowExpr = text.slice(start, end).trim().replace(/,\s*$/, '').replace(/\);\s*$/, '');
+  const rowExpr = text.slice(start, end).replace(/    modelLimitSw && row\([^\n]+\n/, '').trim().replace(/,\s*$/, '').replace(/\);\s*$/, '');
   return vm.runInNewContext('(' + rowExpr + ')', {
-    state: { fullContextHandoff: fullContext }, switchSw: true, crossSw: true,
+    state: { fullContextHandoff: fullContext }, switchSw: true, crossSw: true, modelLimitSw: false,
     handoffContextDescription: A.handoffContextDescription,
     row: (_label, desc) => desc,
   });

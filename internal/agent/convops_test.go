@@ -3,7 +3,6 @@ package agent
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -519,6 +518,13 @@ func TestQuickChatLifecycle(t *testing.T) {
 
 	tv.send(map[string]any{"cmd": "quickChatEnd", "conversationId": id})
 	tv.wait("對話關閉", func(m map[string]any) bool { return m["type"] == "conversationClosed" && m["conversationId"] == id })
+	if _, err := os.Stat(convDir); err != nil || !traceExists(trace) {
+		t.Fatal("關面板後要保留對話與 CLI 紀錄")
+	}
+	tv.send(map[string]any{"cmd": "quickChat", "conversationId": id, "paneId": "qc"})
+	tv.wait("開回歷史", func(m map[string]any) bool { return m["type"] == "conversation" && m["conversationId"] == id })
+	tv.send(map[string]any{"cmd": "quickChatDelete", "conversationId": id})
+	tv.wait("刪掉歷史", func(m map[string]any) bool { return m["type"] == "conversationClosed" && m["conversationId"] == id })
 	opsWait(t, "對話資料夾與 CLI 紀錄都刪掉", func() bool {
 		_, e1 := os.Stat(convDir)
 		return os.IsNotExist(e1) && !traceExists(trace)
@@ -542,7 +548,7 @@ func TestQuickChatEndOnlyAffectsEphemeralAndDrafts(t *testing.T) {
 	}
 }
 
-func TestEphemeralCleanedOnStartup(t *testing.T) {
+func TestEphemeralRetainedOnStartup(t *testing.T) {
 	h, tv, _ := newOpsHub(t)
 	tv.send(map[string]any{"cmd": "quickChat", "paneId": "qc"})
 	m := tv.wait("草稿", func(m map[string]any) bool { return m["type"] == "conversation" && m["paneId"] == "qc" })
@@ -553,18 +559,14 @@ func TestEphemeralCleanedOnStartup(t *testing.T) {
 	trace := h.cliTraceOf(h.convs[id].Meta)
 	root := h.root
 	h.mu.Unlock()
-	// 「當掉」：不經 quickChatEnd，重開後載入時清掉
+	// 「當掉」：不經 quickChatEnd，重開後仍能回顧、接著問
 	h2 := &Hub{root: root, convs: map[string]*Conv{}, clis: map[string]*cliInfo{}}
 	h2.settings = loadSettings(root)
 	h2.loadAccounts()
 	h2.loadConversations()
-	if h2.convs[id] != nil {
-		t.Fatal("上次沒刪掉的臨時對話不載入")
+	if h2.convs[id] == nil || !h2.convs[id].Meta.Ephemeral || !traceExists(trace) {
+		t.Fatal("重開後要保留臨時對話與 CLI 紀錄")
 	}
-	opsWait(t, "資料夾與 CLI 紀錄都刪掉", func() bool {
-		_, e1 := os.Stat(filepath.Join(root, "conversations", id))
-		return os.IsNotExist(e1) && !traceExists(trace)
-	})
 }
 
 // ---- 歷史指令 ----

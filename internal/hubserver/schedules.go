@@ -94,12 +94,11 @@ func forwardSchedule(g *gateway, bc *browserConn, cid string, cmd map[string]any
 	return cmdResult{Accepted: true}
 }
 func (g *gateway) scheduleLocalAccount(logical, device string) string {
-	// 經帳戶矩陣找目標的連結；LA 整合後改以 localAccountOn 保留共用連結語意。
-	dev, local, _ := g.localAccount(logical)
-	if dev == device {
-		return local
+	local, account := g.localAccountOn(logical, device)
+	if account == nil {
+		return ""
 	}
-	return ""
+	return local
 }
 
 func scheduleBrowserPayload(rows []syncproto.DeviceSchedules) any {

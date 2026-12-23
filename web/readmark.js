@@ -2,7 +2,7 @@
 // 宿主經伺服器讓其他電腦與瀏覽器停下那個對話的閃爍、清掉未讀；別處看過的從 conversationReads 進來。
 // 「碰了」＝點分頁、側欄那一列或對話裡，在對話裡按鍵（同 attnflash.js 停下閃爍的條件）；這個頁面沒在閃的對話（例：其他電腦的對話在桌面不閃），
 // 在對話裡捲動，或滑鼠在正在用的那個對話裡移動也算——那時沒有閃爍提醒使用者去點它。同一個狀態只送一次（readrules.readKey）
-import { post, summaryOf, isCollaborator } from './store.js';
+import { post, state, summaryOf, isCollaborator } from './store.js';
 import { isDraftId } from './liverules.js';
 import { conversationAt, isFlashing, flashedAt, coverFlash } from './attnflash.js';
 import { readKey, parseReads } from './readrules.js';
@@ -11,6 +11,7 @@ const sent = new Map(); // 對話 id → 上次送的記號
 
 /** 使用者看過這個對話了 */
 export function markRead(id) {
+  if (state.hostCapabilities?.conversationRead === false) return;
   if (typeof id !== 'string' || !id || isDraftId(id) || isCollaborator()) return;
   const summary = summaryOf(id);
   if (!summary) return; // 還沒進清單（新對話、臨時對話）

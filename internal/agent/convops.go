@@ -12,7 +12,7 @@ type convOpsMeta struct {
 	// Agent、OutputStyle：Claude 的主代理與輸出風格（空＝預設／照帳戶）
 	Agent       string `json:"agent,omitempty"`
 	OutputStyle string `json:"outputStyle,omitempty"`
-	// Ephemeral：臨時對話（quickChat）：不列在清單與搜尋、關掉面板就刪
+	// Ephemeral：臨時對話（quickChat）：不列在清單與搜尋、保留最近十則
 	Ephemeral bool `json:"ephemeral,omitempty"`
 	// QuotaWait：額度用完、等重置後自動接著做
 	QuotaWait *QuotaWait `json:"quotaWait,omitempty"`

@@ -117,7 +117,7 @@ export async function runCodex(ctx, vp) {
     for (const stamp of ['1', '2']) {
       Object.assign(form, { answerError: '不得大於 5', answerErrorAt: stamp });
       host.pushItem('c2', form);
-      await settle(page, 100);
+      await until(() => card.getByRole('button', { name: '送出', exact: true }).isEnabled(), 2000);
       check('codexFormRetry-' + theme + stamp, await card.getByRole('button', { name: '送出', exact: true }).isEnabled() && await card.locator('.q-other').inputValue() === '9');
       if (stamp === '1') await card.getByRole('button', { name: '送出', exact: true }).click();
     }
