@@ -113,3 +113,30 @@ func TestComposerDraftDeleteRemovesRememberedText(t *testing.T) {
 		t.Fatal("刪掉對話後不能把舊字再傳給新視窗")
 	}
 }
+
+func TestComposerDraftAutosaveDoesNotRewriteConversation(t *testing.T) {
+	h, tv := newTestHub(t)
+	id := tv.newDraft()
+	h.mu.Lock()
+	c := h.convs[id]
+	c.Meta.IsDraft = false
+	c.save(h)
+	c.dirtyHeader, c.dirtyComp, c.dirtyList = false, false, false
+	c.dirtyItems = map[string]bool{}
+	itemsPath := filepath.Join(h.convDir(id), "items.json")
+	before, err := os.Stat(itemsPath)
+	if err != nil {
+		h.mu.Unlock()
+		t.Fatal(err)
+	}
+	h.composerDraftCommand(tv.v, id, "只更新這段輸入框文字")
+	h.mu.Unlock()
+	waitFor(t, "自動保存輸入框文字", func() bool {
+		data, err := os.ReadFile(filepath.Join(h.convDir(id), composerDraftFile))
+		return err == nil && strings.Contains(string(data), "只更新這段輸入框文字")
+	})
+	after, err := os.Stat(itemsPath)
+	if err != nil || !before.ModTime().Equal(after.ModTime()) {
+		t.Fatal("單純打字不應重寫整份對話紀錄")
+	}
+}
