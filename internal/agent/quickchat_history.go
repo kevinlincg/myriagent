@@ -1,11 +1,14 @@
 package agent
 
-import "sort"
+import (
+	"sort"
+	"strings"
+)
 
 const quickChatKeep = 10
 
 func init() {
-	registerCommand("quickChatHistory", func(h *Hub, v *View, _ *Conv, _ map[string]any) { h.sdeleteQuickChatHistory(v) })
+	registerCommand("quickChatHistory", func(h *Hub, v *View, _ *Conv, _ map[string]any) { h.sendQuickChatHistory(v) })
 	registerCommand("quickChatDelete", func(h *Hub, v *View, c *Conv, msg map[string]any) {
 		if msg["all"] == true {
 			for _, old := range h.quickChatHistory() {
@@ -14,7 +17,7 @@ func init() {
 		} else if c != nil && c.Meta.Ephemeral {
 			h.deleteQuickChat(c)
 		}
-		h.sdeleteQuickChatHistory(v)
+		h.sendQuickChatHistory(v)
 	})
 	registerTurnEndHook(func(h *Hub, c *Conv, _ string) {
 		if c.Meta.Ephemeral {
@@ -40,14 +43,15 @@ func (h *Hub) quickChatHistory() []*Conv {
 	return rows
 }
 
-func (h *Hub) sdeleteQuickChatHistory(v *View) {
+func (h *Hub) sendQuickChatHistory(v *View) {
 	items := []map[string]any{}
 	for i, c := range h.quickChatHistory() {
-		if i >= quickChatKeep {
-			break
+		if i >= quickChatKeep && !h.quickChatProtected(c) {
+			continue
 		}
 		items = append(items, map[string]any{"id": c.Meta.ID, "title": c.Meta.Title, "updatedAt": c.Meta.UpdatedAt,
-			"accountId": c.Meta.AccountID, "provider": c.Meta.Provider, "running": c.running, "waiting": c.waiting(), "background": h.hasBackgroundWork(c)})
+			"accountId": c.Meta.AccountID, "provider": c.Meta.Provider, "running": c.running, "waiting": c.waiting(), "background": h.hasBackgroundWork(c), "protected": h.quickChatProtected(c),
+			"draft": h.quickChatHasDraft(c), "queued": len(c.queue) > 0, "quotaWait": c.Meta.QuotaWait != nil})
 	}
 	h.sendTo(v, map[string]any{"type": "quickChatHistory", "keep": quickChatKeep, "items": items})
 }
@@ -77,23 +81,30 @@ func (h *Hub) releaseQuickChat(v *View, c *Conv) {
 	c.save(h)
 	h.sendTo(v, map[string]any{"type": "conversationClosed", "conversationId": c.Meta.ID})
 	h.pruneQuickChats()
-	h.sdeleteQuickChatHistory(v)
+	h.sendQuickChatHistory(v)
 }
 
-// 超過十則才刪，開著、執行中、背景工作或等回答的一律保留。
+// 輸入框文字、附件與匯入中的附件都還是待送內容。
+func (h *Hub) quickChatHasDraft(c *Conv) bool {
+	return c.hasPendingAttachments() || c.sendBlockedByImport() || c.composerDraft != nil && strings.TrimSpace(c.composerDraft.text) != ""
+}
+
+func (h *Hub) quickChatProtected(c *Conv) bool {
+	if c.running || c.waiting() || h.hasBackgroundWork(c) || h.quickChatHasDraft(c) || len(c.queue) > 0 || c.Meta.QuotaWait != nil || contextHandoffActive(c) || contextSwitchWaiting(c) {
+		return true
+	}
+	for v := range h.views {
+		if v.open[c.Meta.ID] {
+			return true
+		}
+	}
+	return false
+}
+
+// 最近十則之外，尚待處理的內容也保留；同一規則用在歷史清單，避免留著卻找不到。
 func (h *Hub) pruneQuickChats() {
 	for i, c := range h.quickChatHistory() {
-		if i < quickChatKeep || c.running || c.waiting() || h.hasBackgroundWork(c) {
-			continue
-		}
-		opened := false
-		for v := range h.views {
-			if v.open[c.Meta.ID] {
-				opened = true
-				break
-			}
-		}
-		if !opened {
+		if i >= quickChatKeep && !h.quickChatProtected(c) {
 			h.deleteQuickChat(c)
 		}
 	}

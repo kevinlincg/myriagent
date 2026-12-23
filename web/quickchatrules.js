@@ -104,7 +104,7 @@ export const QUICK_TITLE_MAX = 60;
 const str = (v) => (typeof v === 'string' && v ? v : null);
 
 /**
- * quickChatHistory 的 items → 歷史清單的列：新到舊（同時間的照原本的順序）、最多 keep 則、形狀不對與 id 重複的丟掉。
+ * quickChatHistory 的 items → 歷史清單的列：新到舊（同時間的照原本的順序）、最近 keep 則加上宿主標示受保護的舊對話、形狀不對與 id 重複的丟掉。
  * 一列 { id, title, updatedAt, accountId, provider, deviceId, deviceName, offline, status }（offline＝瀏覽器版：留著它的那台電腦現在離線）；
  * status 取最要緊的一個：'waiting'（等你回應）> 'running' > 'background' > 'unread'，都沒有是 null
  */
@@ -124,13 +124,14 @@ export function historyList(items, keep = QUICK_KEEP) {
       deviceId: str(it.deviceId),
       deviceName: str(it.deviceName),
       offline: it.deviceOnline === false,
-      status: it.waiting === true ? 'waiting' : it.running === true ? 'running' : it.background === true ? 'background' : it.unread === true ? 'unread' : null,
+      status: it.waiting === true ? 'waiting' : it.running === true ? 'running' : it.background === true ? 'background' : it.draft === true ? 'draft' : it.queued === true ? 'queued' : it.quotaWait === true ? 'quota' : it.unread === true ? 'unread' : null,
+      protected: it.protected === true,
       i,
     });
   });
   rows.sort((a, b) => (b.updatedAt - a.updatedAt) || (a.i - b.i));
   const n = Number.isInteger(keep) && keep > 0 ? keep : QUICK_KEEP;
-  return rows.slice(0, n).map(({ i, ...row }) => row);
+  return rows.filter((row, i) => i < n || row.protected).map(({ i, protected: kept, ...row }) => row);
 }
 
 /** 歷史清單的標題：第一則問的話（宿主取的標題）；空的是「（沒有標題）」、太長截短 */
@@ -140,7 +141,7 @@ export function historyTitle(title) {
   return t.length > QUICK_TITLE_MAX ? t.slice(0, QUICK_TITLE_MAX - 1) + '…' : t;
 }
 
-const STATUS_TEXT = { waiting: '等你回應', running: '執行中', background: '背景工作執行中', unread: '有新的回覆' };
+const STATUS_TEXT = { waiting: '等你回應', running: '執行中', background: '背景工作執行中', draft: '尚未送出', queued: '有排隊訊息', quota: '等額度重置', unread: '有新的回覆' };
 
 /**
  * 一列下面的說明：「3 小時前 · 帳戶 · 電腦 · 執行中」——time 是呼叫端格式化好的時間、account 是帳戶的名稱（沒有就用代理種類）；空的略過。

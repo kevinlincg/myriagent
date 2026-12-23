@@ -2510,6 +2510,20 @@ async function runQuickChat(vp) {
   const k3 = await quickId();
   check('quickChatDeleteAll', two.length === 2 && two[0] === '第二個留著的' && two[1] === '第一個留著的' && dlg.includes('2 則') && allDel.length === 1
     && !!k3 && k3 !== k1 && k3 !== k2 && !(await page.evaluate(() => !!document.querySelector('.qc [data-field="quickRecentRow"]'))), { two, dlg, allDel, k1, k2, k3 });
+  // 超過十則的舊對話只要還有草稿或等續跑，仍應能從空白畫面與歷史選單找到。
+  const protectedHistory = { type: 'quickChatHistory', keep: 10, items: Array.from({ length: 13 }, (_, i) => ({
+    id: 'protected-' + i, title: '保留測試 ' + i, updatedAt: i + 1,
+    protected: i < 3, draft: i === 0, queued: i === 1, quotaWait: i === 2,
+  })) };
+  host.sendQuickHistory = () => host.send(protectedHistory);
+  host.sendQuickHistory();
+  await page.waitForFunction(() => document.querySelectorAll('.qc [data-field="quickRecentRow"]').length === 13);
+  await openHist();
+  const kept = await page.evaluate(() => ({
+    rows: document.querySelectorAll('.menu.qc-hist .qc-hist-item').length,
+    text: document.querySelector('.menu.qc-hist')?.textContent || '',
+  }));
+  check('quickChatProtectedHistory', kept.rows === 13 && ['尚未送出', '有排隊訊息', '等額度重置', '尚待處理'].every(text => kept.text.includes(text)), { kept });
   await closeApp(app);
 }
 

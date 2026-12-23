@@ -240,7 +240,7 @@ function rowDesc(row, current) {
 
 function showHistoryMenu(anchor) {
   const cur = currentId();
-  const items = [{ type: 'header', label: history.length ? '最近的臨時對話（只留最近 ' + keep + ' 則）' : '還沒有留著的臨時對話（送出過的會留最近 ' + keep + ' 則）' }];
+  const items = [{ type: 'header', label: history.length ? (history.length > keep ? '最近 ' + keep + ' 則與尚待處理的臨時對話' : '最近的臨時對話（只留最近 ' + keep + ' 則）') : '還沒有留著的臨時對話（送出過的會留最近 ' + keep + ' 則）' }];
   for (const row of history) {
     const current = row.id === cur;
     items.push({
@@ -301,7 +301,7 @@ function paintEmptyHistory() {
   emptyBox.textContent = '';
   setHidden(emptyBox, !rows.length);
   if (!rows.length) return;
-  emptyBox.append(h('div', { class: 'qc-recent-head', text: '最近的臨時對話（點一則接著問）' }));
+  emptyBox.append(h('div', { class: 'qc-recent-head', text: history.length > keep ? '最近與尚待處理的臨時對話（點一則接著問）' : '最近的臨時對話（點一則接著問）' }));
   for (const row of rows) {
     const btn = h('button', { type: 'button', class: 'qc-recent-row' + (row.status ? ' has-status' : ''), title: '開回面板：回顧、接著問', dataset: { field: 'quickRecentRow', id: row.id } },
       h('span', { class: 'qc-recent-title', text: row.title }),

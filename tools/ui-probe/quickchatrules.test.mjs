@@ -134,3 +134,17 @@ test('刪掉一則、全部刪掉、空白畫面不列面板上這一則', () =>
   assert.deepEqual(Q.historyForEmpty(rows, null).map((r) => r.id), ['a', 'b', 'c']);
   assert.deepEqual(Q.historyForEmpty(undefined, 'a'), []);
 });
+
+test('最近十則之外仍顯示受保護的對話，並說明尚未送出或等待續跑', () => {
+  const rows = Array.from({length: 13}, (_, i) => ({id: 'p' + i, title: '測試', updatedAt: i}));
+  Object.assign(rows[0], {protected: true, draft: true});
+  Object.assign(rows[1], {protected: true, quotaWait: true});
+  Object.assign(rows[2], {protected: true, queued: true});
+  const history = Q.historyList(rows);
+  assert.equal(history.length, 13);
+  assert.match(Q.historyDesc(history.find(r => r.id === 'p0')), /尚未送出/);
+  assert.match(Q.historyDesc(history.find(r => r.id === 'p1')), /等額度重置/);
+  assert.match(Q.historyDesc(history.find(r => r.id === 'p2')), /有排隊訊息/);
+  rows[0].protected = rows[1].protected = rows[2].protected = false;
+  assert.equal(Q.historyList(rows).length, 10);
+});
