@@ -85,3 +85,30 @@ func TestSentConversationCloseKeepsFolder(t *testing.T) {
 		t.Fatalf("已送出的對話關分頁不能刪資料夾：%v", err)
 	}
 }
+
+func TestCloseQuickChatDraftRemovesAttachmentFolder(t *testing.T) {
+	h, tv := newTestHub(t)
+	tv.send(map[string]any{"cmd": "ready", "mode": "main"})
+	tv.wait("init", func(m map[string]any) bool { return m["type"] == "init" })
+	tv.send(map[string]any{"cmd": "quickChat", "paneId": "qc"})
+	m := tv.wait("臨時草稿", func(m map[string]any) bool { return m["type"] == "conversation" && m["paneId"] == "qc" })
+	id := m["conversationId"].(string)
+	src := writeTestPNG(t, t.TempDir(), "臨時圖片.png")
+	tv.send(map[string]any{"cmd": "addPathAttachment", "conversationId": id, "path": src})
+	tv.waitAttachments(id, 1)
+	h.mu.Lock()
+	dir := h.convDir(id)
+	stored := h.convs[id].att.pending[0].StoredPath
+	h.mu.Unlock()
+	if !isMediaAllowed(stored) {
+		t.Fatal("前提：附件必須已登記")
+	}
+	tv.send(map[string]any{"cmd": "quickChatEnd", "conversationId": id})
+	waitPathGone(t, dir)
+	if isMediaAllowed(stored) {
+		t.Fatal("臨時草稿丟棄後不能保留附件的媒體存取")
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatal("不可動到使用者原始檔案")
+	}
+}

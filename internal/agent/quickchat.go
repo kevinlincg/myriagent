@@ -93,7 +93,7 @@ func (h *Hub) deleteQuickChat(c *Conv) {
 		return
 	}
 	if c.Meta.IsDraft {
-		delete(h.convs, c.Meta.ID)
+		h.discardDraft(c)
 		for v := range h.views {
 			delete(v.open, c.Meta.ID)
 			delete(v.visible, c.Meta.ID)
