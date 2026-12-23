@@ -240,6 +240,8 @@ func (h *Hub) flushLoop() {
 			for _, c := range h.convs {
 				if c.needSave {
 					c.save(h)
+				} else if c.composerDraftDirty {
+					c.saveComposerDraft(h)
 				}
 			}
 			h.mu.Unlock()

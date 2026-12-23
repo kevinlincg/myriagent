@@ -10,7 +10,7 @@ import (
 // 輸入框的草稿（web-protocol 的 composerDraft、composerDrafts；sync-protocol 14.17 的 draft1；C# AgentHub.ComposerDrafts.cs、ComposerDraftRules）：
 // 在某台電腦或手機打到一半沒送出的字，其他電腦與桌面版也要看得到。網頁打字停下來一會兒送 composerDraft，中樞記下、轉給這台的其他視窗，
 // 可以同步的對話再交給同步引擎；伺服器送來的轉給這台的每個視窗。誰蓋過誰由網頁決定（draftsyncrules.js）。
-// 中樞只記每個對話最後一份（對話 id → 草稿），不存檔：app 重開後由伺服器的整份補回來。
+// 中樞記每個對話最後一份，另存於本機側存檔；重開 app 先還原本機，再照原有規則合併伺服器版本。
 // 依賴：Go 版的同步引擎還沒做 draft1（對 Hub 送 composerDraft、收 composerDrafts）。這裡提供兩個接縫：
 //   - composerDraftSink：這台的對話有新草稿時呼叫（同步引擎掛上去）；
 //   - applyComposerDrafts：伺服器送來的草稿交進來（同步引擎呼叫）。
@@ -126,6 +126,11 @@ func (h *Hub) composerDraftCommand(v *View, convID, text string) {
 		d.text = text
 		drafts[convID] = d
 	}
+	if empty {
+		h.rememberComposerDraft(c, nil)
+	} else {
+		h.rememberComposerDraft(c, d)
+	}
 	h.postComposerDrafts([]*composerDraftView{d}, v)
 	if composerDraftSink != nil && !c.Meta.Ephemeral && (empty || composerDraftSyncable(text)) {
 		composerDraftSink(h, convID, d.text)
@@ -171,6 +176,13 @@ func (h *Hub) applyComposerDrafts(in []*composerDraftView, full bool, pending ma
 	}
 	if len(changed) > 0 {
 		sort.Slice(changed, func(i, j int) bool { return changed[i].convID < changed[j].convID })
+		for _, d := range changed {
+			if strings.TrimSpace(d.text) == "" {
+				h.rememberComposerDraft(h.convs[d.convID], nil)
+			} else {
+				h.rememberComposerDraft(h.convs[d.convID], d)
+			}
+		}
 		h.postComposerDrafts(changed, nil)
 	}
 }

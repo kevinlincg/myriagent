@@ -44,19 +44,21 @@ type Conv struct {
 	Meta  ConvMeta
 	Items []*Item
 
-	sess             *claude.Session // Claude 的程序（claudeconv.go）
-	proc             any             // 其他代理種類的程序狀態（各家自己的型別）
-	running          bool
-	stopping         bool
-	status           string
-	startedAt        int64
-	turnStartIndex   int // 隱藏接續沒有新 User 項目，仍須保留本輪的錯誤判斷界線。
-	turnBounded      bool
-	handoffDelivered bool // 本輪一般輸入確實附上交接索引；特殊控制 RPC 不清除首次交接標記。
-	queue            []QueuedMessage
-	att              *attState // 輸入區的附件（attachcmds.go）
-	unread           bool
-	convOpsState     // 對話操作的執行中狀態（convops.go）
+	sess               *claude.Session // Claude 的程序（claudeconv.go）
+	proc               any             // 其他代理種類的程序狀態（各家自己的型別）
+	running            bool
+	stopping           bool
+	status             string
+	startedAt          int64
+	turnStartIndex     int // 隱藏接續沒有新 User 項目，仍須保留本輪的錯誤判斷界線。
+	turnBounded        bool
+	handoffDelivered   bool // 本輪一般輸入確實附上交接索引；特殊控制 RPC 不清除首次交接標記。
+	composerDraftDirty bool
+	composerDraft      *composerDraftView // 未送出的字；由同步與本機側存檔共用。
+	queue              []QueuedMessage
+	att                *attState // 輸入區的附件（attachcmds.go）
+	unread             bool
+	convOpsState       // 對話操作的執行中狀態（convops.go）
 
 	// 串流中：訊息 id → 依序還沒收尾的文字／思考項目；工具 id → 工具卡
 	streamText map[string][]*Item
@@ -125,6 +127,7 @@ func (h *Hub) loadConversations() {
 			}
 		}
 		c.loadPendingAttachments(h)
+		c.loadComposerDraft(h)
 		h.convs[meta.ID] = c
 	}
 	h.pruneQuickChats()
@@ -138,6 +141,7 @@ func (c *Conv) save(h *Hub) {
 	writeJSON(filepath.Join(dir, "meta.json"), c.Meta)
 	writeJSON(filepath.Join(dir, "items.json"), c.Items)
 	c.savePendingAttachments(h)
+	c.saveComposerDraft(h)
 	c.needSave = false
 }
 
