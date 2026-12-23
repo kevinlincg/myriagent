@@ -37,7 +37,7 @@ type codexProc struct {
 	turnID         string
 	mainModel      string
 	runtime        map[string]any
-	runtimeVersion int64
+	runtimeVersion string
 
 	turnSeq            int  // 每次送出加一：準備中的 goroutine 據此知道這一輪還是不是它的
 	preparing          bool // turn/start 還沒有回應
@@ -447,7 +447,7 @@ func (h *Hub) codexRememberThread(convID string, p *codexProc, seq int, thread s
 		return
 	}
 	p.runtime = codexRuntimeSettings(res, nil)
-	p.runtimeVersion++
+	p.runtimeVersion = newID("runtime")
 	c.dirtyHeader = true
 	p.threadID = thread
 	if m := str(res, "model"); m != "" && p.mainModel == "" {

@@ -27,11 +27,11 @@ func (h *Hub) codexLocalControl(v *View, c *Conv, msg, reply map[string]any) boo
 	return true
 }
 
-func codexRuntimeVersion(c *Conv) int64 {
+func codexRuntimeVersion(c *Conv) string {
 	if p := codexOf(c); p != nil {
 		return p.runtimeVersion
 	}
-	return 0
+	return ""
 }
 
 // 白名單擷取設定；不保存憑證、指示內容或整份原始通知。
@@ -115,6 +115,6 @@ func (h *Hub) observeCodexRuntime(c *Conv, p *codexProc, method string, params m
 	default:
 		return
 	}
-	p.runtimeVersion++
+	p.runtimeVersion = newID("runtime")
 	c.dirtyHeader = true
 }

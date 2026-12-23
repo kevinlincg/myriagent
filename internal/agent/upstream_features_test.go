@@ -95,7 +95,7 @@ func TestCodexRuntimeUsesOnlyConfirmedMainThread(t *testing.T) {
 		t.Fatal("不能把子代理設定當主對話")
 	}
 	h.observeCodexRuntime(c, p, "thread/settings/updated", map[string]any{"threadId": "main", "threadSettings": map[string]any{"model": "next"}})
-	if p.runtime["model"] != "next" || old["model"] != "confirmed" || p.runtimeVersion != 1 {
+	if p.runtime["model"] != "next" || old["model"] != "confirmed" || p.runtimeVersion == "" {
 		t.Fatal(p.runtime)
 	}
 	h.observeCodexRuntime(c, p, "model/rerouted", map[string]any{"threadId": "main", "turnId": "wrong", "toModel": "other"})
