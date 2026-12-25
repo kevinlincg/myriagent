@@ -8,7 +8,7 @@ function localPath(path) {
 }
 
 /** 回傳 { path, remote }，一般網址或無效的檔案標記回 null。 */
-export function fileLink(href) {
+export function fileLink(href, pageOrigin = LOCAL_ORIGIN) {
   if (typeof href !== 'string') return null;
   if (href.startsWith(LOCAL_MARKER)) {
     try {
@@ -17,8 +17,10 @@ export function fileLink(href) {
     } catch { return null; }
   }
   try {
-    const url = new URL(href, LOCAL_ORIGIN);
-    if (url.origin !== LOCAL_ORIGIN || url.username || url.password || url.pathname !== '/open') return null;
+    const origin = new URL(pageOrigin).origin;
+    if (!/^https?:$/.test(new URL(origin).protocol)) return null;
+    const url = new URL(href, origin);
+    if ((url.origin !== LOCAL_ORIGIN && url.origin !== origin) || url.username || url.password || url.pathname !== '/open') return null;
     const path = localPath(url.searchParams.get('path'));
     return path ? { path, remote: false } : null;
   } catch { return null; }
