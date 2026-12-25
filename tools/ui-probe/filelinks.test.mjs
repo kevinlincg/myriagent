@@ -41,3 +41,11 @@ test('Word、Excel、PowerPoint、PDF 交給裝置自己的程式（2026-11-05�
   assert.equal(fileRefAction({ name: '季報.xlsx', hub: true, handheld: true }), 'deviceOpen');
   assert.equal(fileRefAction({ name: 'notes.txt', hub: true, handheld: false }), null, '其他檔案照舊');
 });
+
+ test('Hub 同來源的絕對網址走檔案下載，不接受其他來源冒充', () => {
+ const origin = 'https://hub.starlink.com.tw';
+ const path = '/Users/kevin/Documents/twgame/play-qa/jade-1000/REPORT.md';
+ assert.deepEqual(fileLink(origin + '/open?path=' + encodeURIComponent(path), origin), {path, remote:false});
+ assert.deepEqual(fileLink('/open?path=' + encodeURIComponent(path), origin), {path, remote:false});
+ for (const host of ['https://evil.example', 'https://hub.starlink.com.tw.evil.example']) assert.equal(fileLink(host+'/open?path='+encodeURIComponent(path), origin), null);
+ });

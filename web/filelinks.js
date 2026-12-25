@@ -9,7 +9,7 @@ import { fileLink, filePreviewKind, localMediaUrl, isOfficeOrPdf } from './filel
 
 /** 處理成功回 true；一般連結交回 app.js 原本的連結流程。 */
 export function openFileLink(anchor) {
-  const link = fileLink(anchor.getAttribute('href'));
+  const link = fileLink(anchor.getAttribute('href'), location.origin);
   if (!link) return false;
   const conversationId = anchor.closest('.conv')?.dataset.conv || null;
   const name = baseName(link.path);
