@@ -62,6 +62,9 @@ func (r *syncRemote) mediaFiles(name string, cmd map[string]any, v *View) (strin
 		if h.conversationOutput(c, path) {
 			roots = append(roots, h.convDir(c.Meta.ID))
 		}
+		if declaredOutputFile(c.Items, path, blocked) {
+			roots = append(roots, filepath.Dir(path))
+		}
 		h.mu.Unlock()
 		if !mediaInScope(roots, path) {
 			result["error"] = remoteFileOutside
