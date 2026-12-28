@@ -256,6 +256,17 @@ func (s *syncer) answerMedia(conn *syncConn, req syncproto.MediaRequest) {
 		send, meta := syncPublishPolicy(h, c)
 		ok = ok && send && !meta
 		roots = []string{h.attachmentDir(c.Meta.ID), c.workDir(h)}
+		if row.Attachment == "" && row.Item != "@file" && row.Item != "@list" && isDisplayableMedia(path) {
+			for _, it := range c.Items {
+				if it.ID == row.Item && declaredOutputFile([]*Item{it}, path, blocked) {
+					roots = append(roots, filepath.Dir(path))
+					break
+				}
+			}
+		}
+		if req.Purpose == "file" && declaredOutputFile(c.Items, path, blocked) {
+			roots = append(roots, filepath.Dir(path))
+		}
 		if req.Purpose == "file" && h.conversationOutput(c, path) {
 			roots = append(roots, h.convDir(c.Meta.ID))
 		}
