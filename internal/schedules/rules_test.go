@@ -402,8 +402,13 @@ func TestTimedParseWhen(t *testing.T) {
 	if _, _, p := ParseWhen("every", "7m", now); p == "" {
 		t.Fatal("7 分鐘除不盡 60")
 	}
-	if _, _, p := ParseWhen("every", "3m", now); p == "" {
-		t.Fatal("至少 5 分鐘")
+	for _, n := range []string{"1", "2", "3", "4", "5"} {
+		if c, _, p := ParseWhen("every", n+"m", now); p != "" || c != "*/"+n+" * * * *" {
+			t.Fatalf("%sm：%q %q", n, c, p)
+		}
+	}
+	if _, _, p := ParseWhen("every", "0m", now); p == "" {
+		t.Fatal("不能是零分鐘")
 	}
 	if c, _, _ := ParseWhen("every", "2h", now); c != "0 */2 * * *" {
 		t.Fatalf("2h：%q", c)
@@ -423,8 +428,16 @@ func TestTimedParseWhen(t *testing.T) {
 	if _, _, p := ParseWhen("at", "2026-01-01 08:30", now); p != "時間已經過了" {
 		t.Fatalf("過去：%q", p)
 	}
-	if _, _, p := ParseWhen("cron", "* * * * *", now); p == "" {
-		t.Fatal("每分鐘太密")
+	for _, expr := range []string{"* * * * *", "*/1 * * * *"} {
+		c, _, p := ParseWhen("cron", expr, now)
+		if p != "" {
+			t.Fatal(p)
+		}
+		spec, _ := ParseCronSpec(c)
+		first := spec.Next(now)
+		if first == nil || spec.Next(*first).Sub(*first) != time.Minute {
+			t.Fatal("應每分鐘觸發")
+		}
 	}
 	if c, _, p := ParseWhen("cron", "0  9 * * MON-FRI", now); c != "0 9 * * MON-FRI" || p != "" {
 		t.Fatalf("cron：%q %q", c, p)

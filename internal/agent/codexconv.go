@@ -207,7 +207,7 @@ func (h *Hub) startCodex(c *Conv, a *Account, exe, wd, sig string) (*codexProc, 
 	convID, accountID := c.Meta.ID, a.ID
 	cl, err := codex.Start(codex.Options{
 		Executable: exe, Args: codex.ServerArgs(), WorkDir: wd, CodexHome: a.ConfigDir,
-		Env: []string{"MYRIAGENT_AGENT_CONVERSATION=" + convID},
+		Env: h.agentEnv(c),
 	}, codex.Handlers{
 		Notify:  func(method string, params map[string]any) { h.onCodexNotify(convID, p, method, params) },
 		Request: func(req *codex.Request) { h.onCodexRequest(convID, p, req) },

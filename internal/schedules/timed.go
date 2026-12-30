@@ -70,7 +70,7 @@ const (
 	// KeepTimedRuns 每則留幾筆送出紀錄
 	KeepTimedRuns = 30
 	// MinIntervalMinutes 重複的最短間隔
-	MinIntervalMinutes = 5
+	MinIntervalMinutes = 1
 )
 
 // CronSpec 五欄的 cron：分（0-59）時（0-23）日（1-31）月（1-12）星期（0-7，0 與 7 都是週日；也收 SUN…SAT）；
@@ -347,7 +347,7 @@ func ParseWhen(kind, value string, now time.Time) (cron string, at *time.Time, p
 		switch unit {
 		case 'm', 'M':
 			if n < MinIntervalMinutes || 60%n != 0 {
-				return "", nil, fmt.Sprintf("每幾分鐘要能整除 60，而且至少 %d 分鐘（例如 5、10、15、30）", MinIntervalMinutes)
+				return "", nil, fmt.Sprintf("每幾分鐘要能整除 60，而且至少 %d 分鐘（例如 1、5、10、15、30）", MinIntervalMinutes)
 			}
 			return fmt.Sprintf("*/%d * * * *", n), nil, ""
 		case 'h', 'H':
@@ -362,7 +362,7 @@ func ParseWhen(kind, value string, now time.Time) (cron string, at *time.Time, p
 		if spec == nil {
 			return "", nil, problem
 		}
-		// 太密的拒絕：兩次之間少於 5 分鐘
+		// 檢查相鄰觸發時間的最短間隔
 		if a := spec.Next(now); a != nil {
 			if b := spec.Next(*a); b != nil && b.Sub(*a) < MinIntervalMinutes*time.Minute {
 				return "", nil, fmt.Sprintf("兩次之間至少要 %d 分鐘", MinIntervalMinutes)

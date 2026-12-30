@@ -407,7 +407,12 @@ func TestScheduleCLIThroughLocalAPI(t *testing.T) {
 	if code, out, _ := run(convID, "remove", id); code != 0 || !strings.Contains(out, "已刪除 "+id) {
 		t.Fatalf("remove：%d %q", code, out)
 	}
-	if code, _, e := run(convID, "add", "--every", "3m", "--", "x"); code != 1 || !strings.Contains(e, "至少 5 分鐘") {
+	for _, args := range [][]string{{"--every", "1m"}, {"--cron", "* * * * *"}} {
+		if code, _, e := run(convID, "add", args[0], args[1], "--", "x"); code != 0 {
+			t.Fatalf("每分鐘排程：%d %q", code, e)
+		}
+	}
+	if code, _, e := run(convID, "add", "--every", "7m", "--", "x"); code != 1 || !strings.Contains(e, "整除") {
 		t.Fatalf("被拒絕：%d %q", code, e)
 	}
 	if code, _, _ := run(convID, "add", "--", "x"); code != 2 {
