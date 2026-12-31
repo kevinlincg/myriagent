@@ -107,6 +107,19 @@ func TestBrainImageRelayE2E(t *testing.T) {
 	if status, _, _ := e.getMedia(t, "/t/"+syncproto.MediaKey(e.dev, ref), ""); status != 200 {
 		t.Fatalf("產出縮圖轉送：%d", status)
 	}
+	_, cid := e.b.cmd(map[string]any{"cmd": "fileFetch", "conversationId": e.sid, "requestId": "brain-link", "path": path})
+	if r := e.b.result(cid); r["state"] != "done" {
+		t.Fatal(r)
+	}
+	msg := e.b.wait("圖片連結", func(m map[string]any) bool { return m["type"] == "fileRef" && m["requestId"] == "brain-link" })
+	u, ok := msg["url"].(string)
+	if !ok {
+		t.Fatal(msg)
+	}
+	if status, b, _ := e.getMedia(t, u, ""); status != 200 || !bytes.Equal(b, data.Bytes()) {
+		t.Fatalf("連結原圖：%d", status)
+	}
+
 }
 
 func TestBrainNestedLinkExport(t *testing.T) {
