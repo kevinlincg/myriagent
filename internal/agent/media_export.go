@@ -27,7 +27,7 @@ func declaredMediaPath(it *Item, path string) bool {
 	return false
 }
 
-var brainImagePath = regexp.MustCompile(`^(.*/\.gemini/antigravity-cli/brain/[0-9a-fA-F-]{36})/(.+\.(?:png|jpg|jpeg|webp|gif))$`)
+var brainImagePath = regexp.MustCompile(`^(.*/\.gemini/antigravity-cli/brain/[0-9a-fA-F-]{36})/(.+\.(?:png|jpg|jpeg|webp|gif|md))$`)
 
 // 先在受限來源開檔，再檢查圖像格式、大小並複製到對話附件。
 // 不持有 h.mu；來源或檔案被換成符號連結時拒絕，不讀設定檔。
@@ -63,10 +63,19 @@ func exportBrainImage(path, dest string) (string, error) {
 	if err != nil || len(data) > 32<<20 {
 		return "", os.ErrPermission
 	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
-		return "", os.ErrPermission
+	if strings.EqualFold(filepath.Ext(path), ".md") {
+		checked, text, checkErr := readRemoteFile(f, fi.Size())
+		if checkErr != nil || !text {
+			return "", os.ErrPermission
+		}
+		data = checked
+	} else {
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
+			return "", os.ErrPermission
+		}
 	}
+
 	target := filepath.Join(dest, fmt.Sprintf("hub-%x%s", sha256.Sum256(data), filepath.Ext(path)))
 	if err := os.MkdirAll(dest, 0700); err != nil {
 		return "", err

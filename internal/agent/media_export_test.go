@@ -45,3 +45,22 @@ func TestBrainImageExport(t *testing.T) {
 		t.Fatal("非產出目錄不可匯出")
 	}
 }
+
+func TestBrainMarkdownExport(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".gemini", "antigravity-cli", "brain", "04537e9a-b992-4ac2-85f8-6404ed2b56d6")
+	os.MkdirAll(dir, 0700)
+	path := filepath.Join(dir, "REPORT.md")
+	os.WriteFile(path, []byte("# 驗收報告\n完成"), 0600)
+	out, err := exportBrainImage(path, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(out)
+	if string(got) != "# 驗收報告\n完成" {
+		t.Fatal("內容不符")
+	}
+	os.WriteFile(path, []byte("-----BEGIN PRIVATE KEY-----\nsecret"), 0600)
+	if _, err := exportBrainImage(path, t.TempDir()); err == nil {
+		t.Fatal("憑證不可匯出")
+	}
+}
