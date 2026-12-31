@@ -233,6 +233,7 @@ func (s *syncer) answerMedia(conn *syncConn, req syncproto.MediaRequest) {
 	var roots []string
 	blocked := h.mediaBlockedRoots()
 	path := row.Path
+	exportDir := ""
 	if ok && c != nil {
 		found := row.Item == "@list" && time.Since(time.UnixMilli(row.Created)) < 30*24*time.Hour || row.Item == "@file" && req.Purpose == "file" && time.Since(time.UnixMilli(row.Created)) < 15*time.Minute
 		for _, item := range c.Items {
@@ -258,6 +259,9 @@ func (s *syncer) answerMedia(conn *syncConn, req syncproto.MediaRequest) {
 		roots = []string{h.attachmentDir(c.Meta.ID), c.workDir(h)}
 		if row.Attachment == "" && row.Item != "@file" && row.Item != "@list" && isDisplayableMedia(path) {
 			for _, it := range c.Items {
+				if it.ID == row.Item && declaredMediaPath(it, path) {
+					exportDir = h.attachmentDir(c.Meta.ID)
+				}
 				if it.ID == row.Item && declaredOutputFile([]*Item{it}, path, blocked) {
 					roots = append(roots, filepath.Dir(path))
 					break
@@ -292,6 +296,11 @@ func (s *syncer) answerMedia(conn *syncConn, req syncproto.MediaRequest) {
 	if req.Purpose != "thumb" && req.Purpose != "media" && req.Purpose != "file" {
 		s.putMedia(conn, req, 404, "not_found", nil, nil)
 		return
+	}
+	if exportDir != "" {
+		if exported, err := exportBrainImage(path, exportDir); err == nil {
+			path = exported
+		}
 	}
 	f, err := openScopedMedia(roots, path, blocked...)
 	if err != nil {

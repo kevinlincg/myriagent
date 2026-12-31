@@ -86,9 +86,21 @@ func (s *syncer) pushOneThumb(ctx context.Context, conn *syncConn, ref, cid stri
 	send, meta := syncPublishPolicy(h, c)
 	roots := []string{h.attachmentDir(c.Meta.ID), c.workDir(h)}
 	blocked := h.mediaBlockedRoots()
+	exportDir := ""
+	for _, it := range c.Items {
+		if it.ID == row.Item && row.Attachment == "" && declaredMediaPath(it, path) {
+			exportDir = h.attachmentDir(c.Meta.ID)
+			break
+		}
+	}
 	h.mu.Unlock()
 	if !send || meta {
 		return
+	}
+	if exportDir != "" {
+		if exported, err := exportBrainImage(path, exportDir); err == nil {
+			path = exported
+		}
 	}
 	f, err := openScopedMedia(roots, path, blocked...)
 	if err != nil {

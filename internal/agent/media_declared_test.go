@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/kevinlincg/myriagent/internal/syncproto"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -68,5 +70,38 @@ func TestDeclaredOutsideMediaAndDownloadE2E(t *testing.T) {
 	}
 	if status, b, _ := e.getMedia(t, u, ""); status != 200 || !bytes.Equal(b, data) {
 		t.Fatalf("下載：%d", status)
+	}
+}
+
+func TestBrainImageRelayE2E(t *testing.T) {
+	e := newMediaE2E(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, ".gemini", "antigravity-cli", "brain", "8cb295df-d9b3-44d7-8ebb-59b39306588e")
+	os.MkdirAll(dir, 0700)
+	path := filepath.Join(dir, "screen.png")
+	var data bytes.Buffer
+	png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 3, 3)))
+	os.WriteFile(path, data.Bytes(), 0600)
+	e.h.mu.Lock()
+	e.h.accounts = append(e.h.accounts, &Account{ID: "export-private", ConfigDir: filepath.Join(root, ".gemini"), ExistingFolder: true, Provider: "Gemini"})
+	c := e.h.convs[e.id]
+	it := c.addItem("Assistant")
+	it.HTML = `<img src="` + mediaURL(path) + `">`
+	wire := syncWireItemFor(e.s, c, it)
+	e.h.mu.Unlock()
+	var m map[string]any
+	json.Unmarshal(wire, &m)
+	ref := m["mediaRefs"].([]any)[0].(string)
+	e.s.mu.Lock()
+	conn := e.s.conn
+	e.s.mu.Unlock()
+	if err := e.s.fullConv(context.Background(), conn, e.id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if status, b, _ := e.getMedia(t, "/m/"+syncproto.MediaKey(e.dev, ref), ""); status != 200 || !bytes.Equal(b, data.Bytes()) {
+		t.Fatalf("產出圖片轉送：%d %s", status, b)
+	}
+	if status, _, _ := e.getMedia(t, "/t/"+syncproto.MediaKey(e.dev, ref), ""); status != 200 {
+		t.Fatalf("產出縮圖轉送：%d", status)
 	}
 }
