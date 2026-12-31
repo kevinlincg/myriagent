@@ -7,6 +7,7 @@ import (
 	"github.com/kevinlincg/myriagent/internal/syncproto"
 	"image"
 	"image/png"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,7 +45,7 @@ func TestDeclaredOutsideMediaAndDownloadE2E(t *testing.T) {
 	e.h.mu.Lock()
 	c := e.h.convs[e.id]
 	it := c.addItem("Assistant")
-	it.HTML = `<img src="` + mediaURL(path) + `">`
+	it.HTML = `<img src="` + mediaURL(path) + `"><a href="/open?path=` + url.QueryEscape(path) + `">截圖</a>`
 	wire := syncWireItemFor(e.s, c, it)
 	e.h.mu.Unlock()
 	var m map[string]any
@@ -78,6 +79,8 @@ func TestBrainImageRelayE2E(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, ".gemini", "antigravity-cli", "brain", "8cb295df-d9b3-44d7-8ebb-59b39306588e")
 	os.MkdirAll(dir, 0700)
+	dir = filepath.Join(dir, "scratch", "shots")
+	os.MkdirAll(dir, 0700)
 	path := filepath.Join(dir, "screen.png")
 	var data bytes.Buffer
 	png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 3, 3)))
@@ -86,7 +89,7 @@ func TestBrainImageRelayE2E(t *testing.T) {
 	e.h.accounts = append(e.h.accounts, &Account{ID: "export-private", ConfigDir: filepath.Join(root, ".gemini"), ExistingFolder: true, Provider: "Gemini"})
 	c := e.h.convs[e.id]
 	it := c.addItem("Assistant")
-	it.HTML = `<img src="` + mediaURL(path) + `">`
+	it.HTML = `<img src="` + mediaURL(path) + `"><a href="/open?path=` + url.QueryEscape(path) + `">截圖</a>`
 	wire := syncWireItemFor(e.s, c, it)
 	e.h.mu.Unlock()
 	var m map[string]any
@@ -103,5 +106,22 @@ func TestBrainImageRelayE2E(t *testing.T) {
 	}
 	if status, _, _ := e.getMedia(t, "/t/"+syncproto.MediaKey(e.dev, ref), ""); status != 200 {
 		t.Fatalf("產出縮圖轉送：%d", status)
+	}
+}
+
+func TestBrainNestedLinkExport(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".gemini", "antigravity-cli", "brain", "04537e9a-b992-4ac2-85f8-6404ed2b56d6", "scratch", "shots")
+	os.MkdirAll(dir, 0700)
+	path := filepath.Join(dir, "screen.png")
+	var b bytes.Buffer
+	png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 3, 3)))
+	os.WriteFile(path, b.Bytes(), 0600)
+	it := &Item{HTML: `<a href="/open?path=` + url.QueryEscape(path) + `">截圖</a>`}
+	if !declaredMediaPath(it, path) {
+		t.Fatal("文字連結未辨識")
+	}
+	if _, err := exportBrainImage(path, t.TempDir()); err != nil {
+		t.Fatal(err)
 	}
 }

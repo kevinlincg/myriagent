@@ -58,7 +58,14 @@ func (r *syncRemote) mediaFiles(name string, cmd map[string]any, v *View) (strin
 	send := func() { h.mu.Lock(); h.sendTo(v, result); h.mu.Unlock() }
 	if name == "fileFetch" {
 		path := str(cmd, "path")
+		exportDir := ""
 		h.mu.Lock()
+		for _, it := range c.Items {
+			if declaredMediaPath(it, path) {
+				exportDir = h.attachmentDir(c.Meta.ID)
+				break
+			}
+		}
 		if h.conversationOutput(c, path) {
 			roots = append(roots, h.convDir(c.Meta.ID))
 		}
@@ -66,6 +73,11 @@ func (r *syncRemote) mediaFiles(name string, cmd map[string]any, v *View) (strin
 			roots = append(roots, filepath.Dir(path))
 		}
 		h.mu.Unlock()
+		if exportDir != "" {
+			if exported, err := exportBrainImage(path, exportDir); err == nil {
+				path = exported
+			}
+		}
 		if !mediaInScope(roots, path) {
 			result["error"] = remoteFileOutside
 			send()

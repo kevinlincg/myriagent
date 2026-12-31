@@ -17,8 +17,8 @@ import (
 // 只匯出項目中明確貼出的 Antigravity 產出；不開放帳戶設定目錄。
 func declaredMediaPath(it *Item, path string) bool {
 	for _, text := range []string{it.HTML, it.DetailHTML} {
-		for _, m := range localMediaURL.FindAllStringSubmatch(text, -1) {
-			u, err := url.Parse(html.UnescapeString(m[2]))
+		for _, m := range declaredOutputURL.FindAllStringSubmatch(text, -1) {
+			u, err := url.Parse(html.UnescapeString(m[1]))
 			if err == nil && u.Query().Get("path") == path {
 				return true
 			}
@@ -27,7 +27,7 @@ func declaredMediaPath(it *Item, path string) bool {
 	return false
 }
 
-var brainImagePath = regexp.MustCompile(`^(.*/\.gemini/antigravity-cli/brain/[0-9a-fA-F-]{36})/([^/]+\.(?:png|jpg|jpeg|webp|gif))$`)
+var brainImagePath = regexp.MustCompile(`^(.*/\.gemini/antigravity-cli/brain/[0-9a-fA-F-]{36})/(.+\.(?:png|jpg|jpeg|webp|gif))$`)
 
 // 先在受限來源開檔，再檢查圖像格式、大小並複製到對話附件。
 // 不持有 h.mu；來源或檔案被換成符號連結時拒絕，不讀設定檔。
