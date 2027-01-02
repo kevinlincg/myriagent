@@ -1,3 +1,4 @@
+import { waitingItems } from './waitingrules.js';
 // 一個開著的分頁＝一個 ConvView：保留自己的對話狀態與 DOM，非作用中時隱藏（切分頁不必重新 open）
 import { h, iconButton, baseName, fmtElapsed, setAcc, safeColor, replayClass, setHidden, copyToClipboard } from './util.js';
 import { icon } from './icons.js';
@@ -557,6 +558,15 @@ export class ConvView {
     this.jumpBtn = h('button', { type: 'button', class: 'jump', hidden: true }, icon('arrowDown'), this.jumpLabel);
     this.jumpBtn.addEventListener('click', () => this.stickToBottom());
     this.composer = new Composer(this);
+    this.waitJumpBtn = h('button', { type: 'button', class: 'jump jump-waiting', hidden: true });
+    this.waitJumpBtn.addEventListener('click', () => {
+      const target = waitingItems(this.items.values())[0];
+      if (!target) return;
+      if (this.clearAt >= 0) this.revealCleared();
+      const node = this.nodeOf(target.id);
+      if (node) this.scrollToItem(node);
+    });
+    this.composer.el.prepend(this.waitJumpBtn);
     this.composer.el.prepend(this.jumpBtn); // 浮在輸入區上方
     // 一輪的結算單（fxrules.turnSummary）：一輪結束時浮在輸入區上方約 4 秒
     this.turnSumEl = h('div', { class: 'turn-sum', role: 'status', hidden: true });
@@ -1996,6 +2006,9 @@ export class ConvView {
   }
 
   afterChange(planCheck) {
+    const waiting = waitingItems(this.items.values());
+    this.waitJumpBtn.hidden = waiting.length === 0;
+    this.waitJumpBtn.textContent = '跳到待允許／回答 · ' + waiting.length;
     const hd = this.header;
     this.renderPrompt();
     this.minimap.request();
